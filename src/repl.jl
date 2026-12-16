@@ -1,0 +1,196 @@
+# REPL e linha de comando.
+#
+# - repl(in, out)    laço ler-avaliar-imprimir; entrada incompleta continua lendo
+# - run_file(path)   executa um arquivo .clj no namespace corrente
+# - main(args)       ponto de entrada de `clojul` (bin/clojul)
+#
+# O REPL mantém *1, *2, *3 (últimos resultados) e *e (última exceção) como
+# vars do namespace corrente. Erros nunca encerram o laço.
+
+"""
+    input_complete(text) -> Bool
+
+`false` se `text` termina no meio de uma forma (parênteses, string ou mapa
+abertos), ou seja, o REPL deve continuar lendo; erros de leitura reais contam
+como completos (serão reportados na avaliação).
+"""
+function input_complete(text::AbstractString)
+    try
+        read_all(text)
+        true
+    catch e
+        e isa ReaderError && (startswith(e.msg, "EOF dentro de") || startswith(e.msg, "EOF depois de")) ? false : true
+    end
+end
+
+function _set_var!(ns::Namespace, name::AbstractString, v)
+    Core.eval(ns.mod, Expr(:global, Expr(:(=), Symbol(name), QuoteNode(v))))
+    push!(ns.env.globals, Sym(name))
+    v
+end
+
+function _init_repl_vars!(ns::Namespace)
+    for n in ("*1", "*2", "*3", "*e")
+        Sym(n) in ns.env.globals || _set_var!(ns, n, nothing)
+    end
+end
+
+function _push_result!(ns::Namespace, v)
+    _init_repl_vars!(ns)
+    old1 = Core.eval(ns.mod, Symbol("*1"))
+    old2 = Core.eval(ns.mod, Symbol("*2"))
+    _set_var!(ns, "*3", old2)
+    _set_var!(ns, "*2", old1)
+    _set_var!(ns, "*1", v)
+end
+
+function _report_error(io::IO, e, where_::AbstractString="")
+    msg = e isa ReaderError ?
+          string("Erro de leitura: ", e.msg, " (linha ", e.line, ", coluna ", e.col, ")") :
+          e isa AnalyzerError ? string("Erro de compilação: ", e.msg) :
+          string("Erro: ", sprint(showerror, e))
+    Base.println(io, isempty(where_) ? msg : string(where_, ": ", msg))
+end
+
+"Avalia o texto (uma ou mais formas) no REPL: imprime cada resultado, guarda *1/*e."
+function _repl_eval(text::AbstractString, out::IO, err::IO)
+    local forms
+    try
+        forms = read_all(text)
+    catch e
+        _report_error(err, e)
+        ns = current_ns(); _init_repl_vars!(ns); _set_var!(ns, "*e", e)
+        return
+    end
+    for f in forms
+        try
+            v = eval_form(f, current_ns())
+            _push_result!(current_ns(), v)   # (ns ...) pode ter trocado o ns
+            Base.println(out, print_str(v))
+        catch e
+            e isa InterruptException && rethrow()
+            _report_error(err, e)
+            ns = current_ns(); _init_repl_vars!(ns); _set_var!(ns, "*e", e)
+        end
+    end
+end
+
+const HISTORY_FILE = joinpath(homedir(), ".clojul_history")
+const HISTORY_SEP = "\n\x01\n"
+
+_load_history() = isfile(HISTORY_FILE) ? filter(!isempty, split(read(HISTORY_FILE, String), HISTORY_SEP)) : String[]
+
+function _save_history(hist)
+    try
+        write(HISTORY_FILE, join(last(hist, 500), HISTORY_SEP))
+    catch
+    end
+end
+
+"""
+    repl(input=stdin, out=stdout; err=out, prompt=true, history=false)
+
+Laço do REPL. Lê linhas; se a forma está incompleta, continua lendo (prompt
+de continuação). `:quit`, `(exit)` ou EOF encerram. Erros são impressos em
+`err` e o laço segue. Com `history`, as entradas vão para ~/.clojul_history.
+"""
+function repl(input::IO=stdin, out::IO=stdout; err::IO=out, prompt::Bool=true, history::Bool=false)
+    hist = history ? _load_history() : String[]
+    _init_repl_vars!(current_ns())
+    buf = ""
+    while true
+        if prompt
+            nsname = print_str(current_ns().name)
+            print(out, isempty(buf) ? string(nsname, "=> ") : string(" "^max(0, length(nsname) - 1), "#_=> "))
+            flush(out)
+        end
+        if eof(input)
+            isempty(buf) || _repl_eval(buf, out, err)   # termina no meio de uma forma
+            prompt && Base.println(out)
+            break
+        end
+        line = readline(input)
+        buf = isempty(buf) ? line : string(buf, "\n", line)
+        if isempty(strip(buf))
+            buf = ""
+            continue
+        end
+        strip(buf) in (":quit", ":q", "(exit)", "(quit)") && break
+        input_complete(buf) || continue
+        push!(hist, buf)
+        _repl_eval(buf, out, err)
+        buf = ""
+    end
+    history && _save_history(hist)
+    nothing
+end
+
+"""
+    run_file(path; err=stderr) -> Bool
+
+Executa o arquivo forma a forma no namespace corrente. Em erro, imprime
+`arquivo:linha:coluna` (leitura) ou `arquivo:linha` (início da forma) em `err`
+e devolve `false`.
+"""
+function run_file(path::AbstractString; err::IO=stderr)
+    isfile(path) || (Base.println(err, "clojul: arquivo não encontrado: ", path); return false)
+    r = PosReader(IOBuffer(read(path, String)))
+    while true
+        while (c = _peek(r)) !== nothing && (isspace(c) || c == ',')
+            _next!(r)
+        end
+        line = r.line
+        try
+            f = read_form(r; eof_error=false, eof_value=EOF_MARK)
+            f === EOF_MARK && return true
+            eval_form(f, current_ns())
+        catch e
+            _report_error(err, e, e isa ReaderError ? string(path, ":", e.line, ":", e.col) :
+                                                      string(path, ":", line))
+            return false
+        end
+    end
+end
+
+const USAGE = """
+uso: clojul [opções] [arquivo.clj [args...]]
+  (sem argumentos)   inicia o REPL
+  arquivo.clj        executa o arquivo
+  -e EXPR            avalia EXPR e imprime o resultado
+  -i arquivo.clj     executa o arquivo e entra no REPL
+  -h, --help         esta ajuda
+"""
+
+"Ponto de entrada de `clojul`; devolve o código de saída."
+function main(args::AbstractVector{<:AbstractString}=ARGS)
+    if isempty(args)
+        repl(stdin, stdout; history=true)
+        return 0
+    end
+    a = args[1]
+    if a in ("-h", "--help")
+        print(USAGE)
+        return 0
+    elseif a == "-e"
+        length(args) >= 2 || (Base.println(stderr, "clojul: -e precisa de uma expressão"); return 2)
+        try
+            for f in read_all(args[2])
+                Base.println(print_str(eval_form(f, current_ns())))
+            end
+        catch e
+            _report_error(stderr, e)
+            return 1
+        end
+        return 0
+    elseif a == "-i"
+        length(args) >= 2 || (Base.println(stderr, "clojul: -i precisa de um arquivo"); return 2)
+        ok = run_file(args[2])
+        repl(stdin, stdout; history=true)
+        return ok ? 0 : 1
+    elseif startswith(a, "-")
+        Base.println(stderr, "clojul: opção desconhecida: ", a); print(stderr, USAGE)
+        return 2
+    end
+    _set_var!(current_ns(), "*command-line-args*", list(args[2:end]...))
+    return run_file(a) ? 0 : 1
+end

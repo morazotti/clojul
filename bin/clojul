@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# clojul [arquivo.clj | -e EXPR | -i arquivo.clj]; sem argumentos abre o REPL.
+root="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+exec julia --startup-file=no --project="$root" -e 'using Clojul; exit(Clojul.main(ARGS))' -- "$@"
