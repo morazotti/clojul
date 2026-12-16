@@ -13,4 +13,5 @@ using Clojul
     include("namespace_test.jl")
     include("namespace_edge_test.jl")
     include("macro_test.jl")
+    include("macro_edge_test.jl")
 end
