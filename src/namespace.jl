@@ -119,7 +119,9 @@ nome no ambiente (para formas seguintes resolverem), mas não cria o valor.
 """
 function compile_string(s::AbstractString)
     ns = current_ns()
-    Expr[emit(analyze(f, ns.env)) for f in read_all(s) if !_ns_form_peek(f)]
+    # literais emitem não-Expr; embrulha em :block para manter Vector{Expr}
+    Expr[(e = emit(analyze(f, ns.env)); e isa Expr ? e : Expr(:block, e))
+         for f in read_all(s) if !_ns_form_peek(f)]
 end
 
 _ns_form_peek(f) = f isa PList && length(f) >= 2 && f.items[1] isa Sym &&
