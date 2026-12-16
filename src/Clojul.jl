@@ -8,7 +8,9 @@ include("core.jl")
 
 export Sym, Keyword, keyword, PList, PVector, PMap, PSet,
        list, vector, hashmap, hashset, assoc, dissoc, disj,
-       nth, print_str, read_form, read_string, read_all, ReaderError, WithMeta
+       nth, print_str, read_form, read_string, read_all, ReaderError, WithMeta,
+       analyze, Env, AnalyzerError, Binding, Node, Const, LocalRef, VarRef, Def, If, Do, Let,
+       Loop, Recur, Fn, FnMethod, Invoke, VectorNode, MapNode, SetNode
 # conj, get, first, count, keys, contains, vec colidem com Base: use Clojul.conj etc.
 
 end # module

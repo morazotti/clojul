@@ -5,4 +5,5 @@ using Clojul
     @test Clojul isa Module
     include("data_test.jl")
     include("reader_test.jl")
+    include("analyzer_test.jl")
 end
