@@ -43,6 +43,12 @@ get(s::AbstractString, i, default=nothing) =
     i isa Integer && 0 <= i < length(s) ? _items(s)[i + 1] : default
 get(x, k, default=nothing) = default   # qualquer outro tipo: nil
 
+# keyword, map, set e vector são chamáveis como em Clojure: (:a m), (m :a), (#{1} x), ([1 2] 0)
+(k::Keyword)(m, default=nothing) = get(m, k, default)
+(m::PMap)(k, default=nothing) = get(m, k, default)
+(s::PSet)(k, default=nothing) = get(s, k, default)
+(v::PVector)(i, default=nothing) = get(v, i, default)
+
 # ---- conj / assoc estendidos ------------------------------------------------
 
 conj(::Nothing, x, xs...) = conj(conj(nothing, x), xs...)
@@ -202,6 +208,19 @@ function prn(xs...)
     nothing
 end
 
+# ---- apply, list*, concat, reverse, sort ------------------------------------
+
+apply(f, args...) = (isempty(args) && throw(ArgumentError("apply needs a collection"));
+                     f(args[1:end-1]..., _items(args[end])...))
+list_star(args...) = (isempty(args) ? nothing :
+                      (it = Any[_items(args[end])...]; seq(Any[args[1:end-1]...; it])))
+concat(colls...) = PList(Any[x for c in colls for x in _items(c)])
+reverse(c) = PList(Base.reverse(Any[_items(c)...]))
+_lt(cmp) = (a, b) -> (r = cmp(a, b); r isa Bool ? r : r < 0)
+sort(c) = PList(Base.sort!(Any[_items(c)...]; lt=isless))
+sort(cmp, c) = PList(Base.sort!(Any[_items(c)...]; lt=_lt(cmp)))
+subvec(v, s, e=count(v)) = PVector(Any[_items(v)[s+1:e]...])
+
 # ---- tabela nome Clojure -> função -----------------------------------------
 
 const CORE = Dict{String,Any}(
@@ -226,6 +245,8 @@ const CORE = Dict{String,Any}(
     "even?" => even_p, "odd?" => odd_p,
     "str" => str, "pr-str" => pr_str, "print" => print_, "println" => println,
     "prn" => prn,
+    "apply" => apply, "list*" => list_star, "concat" => concat,
+    "reverse" => reverse, "sort" => sort, "subvec" => subvec,
     "range" => range_, "map" => map_, "filter" => filter_, "reduce" => reduce_,
     "into" => into, "reduced" => reduced, "reduced?" => reduced_p,
 )
