@@ -144,3 +144,17 @@ using Clojul
         @test occursin("vetor de parâmetros", err("(fn ([] 1) (2 3))"))
     end
 end
+
+@testset "analyzer: erros de loop e formas especiais (tester)" begin
+    err(s) = try; analyze(read_string(s), Env()); nothing; catch e; e isa AnalyzerError ? e.msg : rethrow(); end
+    @test occursin("vetor", err("(loop (i 0) i)"))
+    @test occursin("par", err("(loop [i] i)"))
+    @test occursin("destructuring", err("(loop [[a] 1] a)"))
+    @test occursin("loop espera", err("(loop)"))
+    @test occursin("let espera", err("(let)"))
+    @test occursin("quote", err("(quote a b)"))
+    @test occursin("if espera", err("(if 1 2 3 4)"))
+    # erros do analyzer chegam por eval_form
+    @test_throws AnalyzerError Clojul.eval_form(read_string("(if)"), Clojul.new_namespace(), Env())
+    @test_throws AnalyzerError Clojul.eval_form(read_string("(loop [i 0] (+ 1 (recur 1)))"), Clojul.new_namespace(), Env([Sym("+")]))
+end
