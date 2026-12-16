@@ -5,6 +5,7 @@ include("reader.jl")
 include("analyzer.jl")
 include("emitter.jl")
 include("fastpaths.jl")
+include("namespace.jl")
 include("core.jl")
 
 export Sym, Keyword, keyword, PList, PVector, PMap, PSet,
@@ -13,7 +14,8 @@ export Sym, Keyword, keyword, PList, PVector, PMap, PSet,
        analyze, Env, AnalyzerError, Binding, Node, Const, LocalRef, VarRef, Def, If, Do, Let,
        Loop, Recur, Fn, FnMethod, Invoke, VectorNode, MapNode, SetNode,
        emit, eval_form, new_namespace,
-       PRange, range_, map_, filter_, reduce_, into, reduced, reduced_p
+       PRange, range_, map_, filter_, reduce_, into, reduced, reduced_p,
+       Namespace, create_ns, find_ns, current_ns, in_ns, reset_namespaces!, eval_string, compile_string
 # conj, get, first, count, keys, contains, vec colidem com Base: use Clojul.conj etc.
 
 end # module

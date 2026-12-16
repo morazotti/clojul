@@ -177,3 +177,10 @@ function into(m::PMap, from)
 end
 
 count(c::FastSeq) = length(c)
+
+# um único iterate: f/pred roda uma vez no primeiro elemento (como em Clojure)
+function first(s::FastSeq)
+    it = iterate(s)
+    it === nothing ? nothing : it[1]
+end
+first(r::PRange) = isempty(r) ? nothing : Base.first(r.r)

@@ -127,3 +127,12 @@ using Clojul: PRange, range_, map_, filter_, reduce_, into, reduced, count, nth,
         @test count(filter_(iseven, range_(7))) == 4
     end
 end
+
+@testset "fastpaths via eval-string" begin
+    ev(s) = Clojul.eval_string(s)
+    @test ev("(reduce + 0 (map inc (range 5)))") == 15
+    @test ev("(count (filter (fn [x] (< x 3)) (range 10)))") == 3
+    @test ev("(into [] (map inc [1 2 3]))") == Clojul.vector(2, 3, 4)
+    @test ev("(reduce (fn [a x] (if (> x 3) (reduced a) (+ a x))) 0 (range 100))") == 6
+    @test ev("(= (range 3) [0 1 2])") == true
+end
