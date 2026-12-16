@@ -87,4 +87,18 @@ using Clojul
         @test err("#<") isa ReaderError
         @test occursin("linha 1", sprint(showerror, err("(")))
     end
+
+    @testset "chars de fechamento como literais" begin
+        @test read_string("[\\]]") == PVector(Any[']'])
+        @test read_string("(\\))") == PList(Any[')'])
+        @test read_string("{\\} 1}") == hashmap('}', 1)
+        @test read_string("#{\\}}") == hashset('}')
+    end
+
+    @testset "octal" begin
+        @test read_string("010") == 8
+        @test read_string("-017") == -15
+        @test read_string("0") == 0
+        @test_throws ReaderError read_string("08")
+    end
 end

@@ -58,6 +58,8 @@ _err(r::PosReader, msg) = throw(ReaderError(msg, r.line, r.col))
 const EOF_MARK = :__clojul_eof__
 struct Discard end   # resultado de #_ (nada lido)
 const DISCARD = Discard()
+struct Closer end    # o delimitador de fechamento esperado pelo contexto
+const CLOSE = Closer()
 
 _iswhite(c) = isspace(c) || c == ','
 _isdelim(c) = c === nothing || _iswhite(c) || c in "()[]{}\";"
@@ -97,7 +99,7 @@ function _read_one!(r::PosReader, closer)
     c = _peek(r)
     c === nothing && return EOF_MARK
     if c in ")]}"
-        c == closer && return c
+        c == closer && return CLOSE
         line, col = r.line, r.col
         _next!(r)
         throw(ReaderError("delimitador inesperado '$c'", line, col))
@@ -121,7 +123,7 @@ function _read_seq!(r::PosReader, closer, what)
     while true
         x = _read_one!(r, closer)
         x === EOF_MARK && throw(ReaderError("EOF dentro de $what (aberto aqui); faltou '$closer'", line, col))
-        x === closer && (_next!(r); return items, line, col)
+        x === CLOSE && (_next!(r); return items, line, col)
         x === DISCARD && continue
         push!(items, x)
     end
@@ -286,7 +288,13 @@ const INT_RE = r"^[+-]?(\d+|0[xX][0-9a-fA-F]+|0[0-7]+)N?$"
 const FLOAT_RE = r"^[+-]?\d+(\.\d*)?([eE][+-]?\d+)?M?$"
 
 function _parse_number(tok::String)
-    if occursin(r"^[+-]?\d+N?$", tok)
+    if occursin(r"^[+-]?0\d+N?$", tok)
+        s = endswith(tok, "N") ? tok[1:end-1] : tok
+        occursin(r"^[+-]?0[0-7]+$", s) || return nothing
+        v = parse(BigInt, lstrip(s, ['+', '-']); base=8)
+        v = s[1] == '-' ? -v : v
+        return typemin(Int) <= v <= typemax(Int) ? Int(v) : v
+    elseif occursin(r"^[+-]?\d+N?$", tok)
         s = endswith(tok, "N") ? tok[1:end-1] : tok
         return something(tryparse(Int, s), parse(BigInt, s))
     elseif occursin(r"^[+-]?0[xX][0-9a-fA-F]+$", tok)
