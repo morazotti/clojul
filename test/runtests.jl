@@ -21,4 +21,5 @@ using Clojul
     include("core_clj_test.jl")
     include("core_clj_edge_test.jl")
     include("core_natives_test.jl")
+    include("programs_test.jl")
 end

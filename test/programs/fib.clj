@@ -1,0 +1,5 @@
+(defn fib [n] (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
+(println (fib 10))
+(println (map fib (range 10)))
+(defn fib-iter [n] (loop [a 0 b 1 i 0] (if (= i n) a (recur b (+ a b) (inc i)))))
+(println (fib-iter 50))
