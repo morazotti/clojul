@@ -1,101 +1,103 @@
-# Arquitetura
+# Architecture
 
-O clojul compila Clojure para código Julia. O caminho de uma forma, do texto
-ao valor:
+clojul compiles Clojure to Julia code. The path of a form, from text to value:
 
 ```
 texto ──reader──▶ forma ──analyzer──▶ AST ──emitter──▶ Expr (Julia) ──eval──▶ valor
 ```
 
-Cada etapa é uma função pura sobre dados da etapa anterior, e cada uma pode ser
-chamada sozinha pela API Julia (`using Clojul`).
+Each stage is a pure function over the data of the previous stage, and each can
+be called on its own through the Julia API (`using Clojul`).
 
-| Etapa    | Arquivo          | Entrada → saída                  | API principal |
-|----------|------------------|----------------------------------|---------------|
-| Reader   | `src/reader.jl`  | texto → formas (dados)           | `read_string`, `read_all`, `read_form` |
-| Analyzer | `src/analyzer.jl`| forma → árvore de nós (AST)      | `analyze`, `macroexpand` |
-| Emitter  | `src/emitter.jl` | AST → `Expr` do Julia            | `emit`, `eval_form` |
+| Stage    | File             | Input → output                   | Main API |
+|----------|------------------|----------------------------------|----------|
+| Reader   | `src/reader.jl`  | text → forms (data)              | `read_string`, `read_all`, `read_form` |
+| Analyzer | `src/analyzer.jl`| form → node tree (AST)           | `analyze`, `macroexpand` |
+| Emitter  | `src/emitter.jl` | AST → Julia `Expr`               | `emit`, `eval_form` |
 
 ## Reader
 
-Lê texto Clojure e devolve **formas**: os próprios dados da linguagem
-(`src/data.jl`): `PList`, `PVector`, `PMap`, `PSet`, `Sym`, `Keyword`, além de
-números, strings, chars, `nil` (`nothing`) e booleanos do Julia.
+Reads Clojure text and returns **forms**: the language's own data
+(`src/data.jl`): `PList`, `PVector`, `PMap`, `PSet`, `Sym`, `Keyword`, plus
+numbers, strings, chars, `nil` (`nothing`) and Julia booleans.
 
 ```julia
 julia> read_string("(+ 1 [2 3])")
 (+ 1 [2 3])
 ```
 
-Os açúcares de leitura viram formas comuns: `'x` → `(quote x)`, `` `x `` →
-`(syntax-quote x)`, `~x` → `(clojure.core/unquote x)`, `#_` descarta a forma
-seguinte. Erros de leitura (`ReaderError`) trazem linha e coluna. Por ser código
-e dado ao mesmo tempo, a saída do reader é também a entrada das macros.
+Reader sugar becomes ordinary forms: `'x` → `(quote x)`, `` `x `` →
+`(syntax-quote x)`, `~x` → `(clojure.core/unquote x)`, and `#_` discards the
+next form. Read errors (`ReaderError`) carry the line and column. Because code
+is also data, the reader's output is also the macros' input.
 
 ## Analyzer
 
-Transforma a forma numa árvore de nós (`Const`, `LocalRef`, `VarRef`, `Def`,
-`If`, `Do`, `Let`, `Loop`, `Recur`, `Fn`, `Invoke`, e nós de vetor, mapa e set).
-É aqui que:
+Turns the form into a tree of nodes (`Const`, `LocalRef`, `VarRef`, `Def`,
+`If`, `Do`, `Let`, `Loop`, `Recur`, `Fn`, `Invoke`, and vector, map and set
+nodes). This is where:
 
-- as **formas especiais** são reconhecidas (`def`, `fn`, `let`, `if`, `do`,
-  `quote`, `loop`, `recur`, `defmacro`, `syntax-quote`);
-- as **macros** são expandidas (uma macro é uma função chamada na compilação com
-  as formas não avaliadas; um local com o mesmo nome a sombreia);
-- os **símbolos são resolvidos**: local, global (var de `def`) ou erro de símbolo
-  não resolvido;
-- `recur` é verificado: só vale em posição de cauda e com a aridade do alvo.
+- **special forms** are recognized (`def`, `fn`, `let`, `if`, `do`, `quote`,
+  `loop`, `recur`, `defmacro`, `syntax-quote`);
+- **macros** are expanded (a macro is a function called at compile time with
+  the unevaluated forms; a local with the same name shadows it);
+- **symbols are resolved**: local, global (a `def` var) or an unresolved-symbol
+  error;
+- `recur` is checked: it is only valid in tail position and with the target's
+  arity.
 
-O estado da análise fica num `Env`: os globais definidos, os locais em escopo,
-as macros do namespace e o nome do namespace (usado pelo syntax-quote para
-qualificar símbolos). Erros são `AnalyzerError`.
+The analysis state lives in an `Env`: the defined globals, the locals in scope,
+the namespace's macros and the namespace name (used by syntax-quote to qualify
+symbols). Errors are `AnalyzerError`.
 
 ## Emitter
 
-Converte a AST em um `Expr` do Julia, pronto para `eval`; não gera texto.
+Converts the AST into a Julia `Expr`, ready for `eval`; it does not generate
+text.
 
-- `def` vira atribuição a um global do módulo do namespace.
-- `fn` vira função Julia, uma definição por aridade; `& resto` vira varargs.
-- `loop`/`recur` viram um `while true` com variáveis mutáveis, então `recur`
-  não consome pilha. Cada iteração rebinda os nomes, e closures capturam o valor
-  da iteração.
-- `if` usa a verdade do Clojure: só `nil` e `false` são falsos.
-- Valores e funções do runtime são interpolados direto no `Expr`.
+- `def` becomes an assignment to a global of the namespace's module.
+- `fn` becomes a Julia function, one definition per arity; `& rest` becomes
+  varargs.
+- `loop`/`recur` become a `while true` with mutable variables, so `recur` does
+  not consume stack. Each iteration rebinds the names, and closures capture the
+  value from their iteration.
+- `if` uses Clojure truthiness: only `nil` and `false` are falsy.
+- Runtime values and functions are interpolated directly into the `Expr`.
 
-## Namespaces e eval
+## Namespaces and eval
 
-`src/namespace.jl` junta as etapas. Cada namespace é um **módulo Julia** (sem
-`Base`) mais o seu `Env`. Ao criar um namespace, o clojul instala nele as
-funções nativas e compila `src/core.clj`. `eval_string` roda o caminho completo
-no namespace corrente; `compile_string` para no `Expr` (devolve um vetor, um
-elemento por forma lida).
+`src/namespace.jl` ties the stages together. Each namespace is a **Julia
+module** (without `Base`) plus its `Env`. When creating a namespace, clojul
+installs the native functions in it and compiles `src/core.clj`. `eval_string`
+runs the full path in the current namespace; `compile_string` stops at the
+`Expr` (it returns a vector, one element per form read).
 
 ## Runtime
 
-| Arquivo | Papel |
-|---------|-------|
-| `src/data.jl` | estruturas de dados persistentes e `print_str` |
-| `src/core.jl` | funções nativas de `clojure.core` (`first`, `conj`, `assoc`...) |
-| `src/fastpaths.jl` | `range`, `map`, `filter`, `reduce`, `into`, `count` nativos e tipo-estáveis |
-| `src/core.clj` | o resto de `clojure.core`, em Clojure (`defn`, `when`, `cond`, `->`...) |
-| `src/repl.jl` | REPL, `run_file` e `main` (usado por `bin/clojul`) |
+| File | Role |
+|------|------|
+| `src/data.jl` | persistent data structures and `print_str` |
+| `src/core.jl` | native `clojure.core` functions (`first`, `conj`, `assoc`...) |
+| `src/fastpaths.jl` | native, type-stable `range`, `map`, `filter`, `reduce`, `into`, `count` |
+| `src/core.clj` | the rest of `clojure.core`, in Clojure (`defn`, `when`, `cond`, `->`...) |
+| `src/repl.jl` | REPL, `run_file` and `main` (used by `bin/clojul`) |
 
-**Estruturas de dados.** Imutáveis por cópia na escrita: cada operação devolve
-uma coleção nova. O acesso passa por funções (`conj`, `assoc`, `get`...), então a
-representação pode virar uma árvore persistente depois sem mudar o resto.
+**Data structures.** Immutable through copy on write: each operation returns a
+new collection. Access goes through functions (`conj`, `assoc`, `get`...), so
+the representation can later become a persistent tree without changing the rest.
 
-**Fast paths.** `(range n)` não aloca elementos, e `map`/`filter` devolvem
-objetos preguiçosos sem células; `reduce`, `into` e `count` percorrem tudo num
-laço só, que o Julia especializa no tipo da fonte e da função. É daí que vem a
-velocidade (`bench/`). O preço: o resultado não é memoizado, então iterá-lo duas
-vezes reexecuta a função.
+**Fast paths.** `(range n)` allocates no elements, and `map`/`filter` return
+lazy objects without cells; `reduce`, `into` and `count` walk everything in a
+single loop, which Julia specializes on the type of the source and the
+function. This is where the speed comes from (`bench/`). The price: the result
+is not memoized, so iterating it twice reruns the function.
 
-**core.clj.** Só usa o que já foi definido acima dele, na ordem do arquivo. Para
-acrescentar uma função derivada, escreva-a em Clojure ali; só vá para Julia o
-que precisa de desempenho ou de acesso ao runtime.
+**core.clj.** It only uses what is already defined above it, in file order. To
+add a derived function, write it in Clojure there; only move to Julia what
+needs performance or access to the runtime.
 
-## Testes
+## Tests
 
-`julia --project -e 'using Pkg; Pkg.test()'` roda tudo. Há um arquivo de testes
-por componente (`reader_test.jl`, `analyzer_test.jl`, `emitter_test.jl`...) e
-um `*_edge_test.jl` com os casos de borda.
+`julia --project -e 'using Pkg; Pkg.test()'` runs everything. There is one test
+file per component (`reader_test.jl`, `analyzer_test.jl`, `emitter_test.jl`...)
+and an `*_edge_test.jl` with the edge cases.

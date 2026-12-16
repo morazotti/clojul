@@ -1,13 +1,13 @@
-# REPL e linha de comando
+# REPL and command line
 
-O executável `bin/clojul` abre o REPL ou executa código Clojure.
+The `bin/clojul` executable opens the REPL or runs Clojure code.
 
 ```
 bin/clojul                  # REPL
-bin/clojul arquivo.clj [args...]   # executa o arquivo
-bin/clojul -e '(+ 1 2)'     # avalia uma expressão e imprime o resultado
-bin/clojul -i arquivo.clj   # executa o arquivo e entra no REPL
-bin/clojul -h               # ajuda
+bin/clojul arquivo.clj [args...]   # runs the file
+bin/clojul -e '(+ 1 2)'     # evaluates an expression and prints the result
+bin/clojul -i arquivo.clj   # runs the file and enters the REPL
+bin/clojul -h               # help
 ```
 
 ## REPL
@@ -21,22 +21,23 @@ user=> (+ 1
 3
 ```
 
-- O prompt mostra o namespace corrente (`user=> `).
-- **Entrada multi-linha**: se a forma está incompleta (parênteses, colchetes ou
-  strings abertos), o REPL continua lendo com o prompt `#_=> `.
-- **Erros não encerram o REPL**: a mensagem é impressa e o prompt volta.
-- **Saída**: `:quit`, `:q`, `(exit)`, `(quit)` ou Ctrl-D.
-- **Histórico**: as entradas ficam em `~/.clojul_history` (últimas 500).
-- **Setas e edição de linha**: o REPL não as traz; use `rlwrap bin/clojul`.
+- The prompt shows the current namespace (`user=> `).
+- **Multi-line input**: if the form is incomplete (open parentheses, brackets or
+  strings), the REPL keeps reading with the `#_=> ` prompt.
+- **Errors do not end the REPL**: the message is printed and the prompt returns.
+- **Exit**: `:quit`, `:q`, `(exit)`, `(quit)` or Ctrl-D.
+- **History**: entries are kept in `~/.clojul_history` (last 500).
+- **Arrow keys and line editing**: the REPL does not provide them; use
+  `rlwrap bin/clojul`.
 
-### Resultados anteriores
+### Previous results
 
-| Var  | Valor                                  |
+| Var  | Value                                  |
 |------|----------------------------------------|
-| `*1` | resultado da última avaliação          |
-| `*2` | o anterior a `*1`                      |
-| `*3` | o anterior a `*2`                      |
-| `*e` | o último erro                          |
+| `*1` | result of the last evaluation          |
+| `*2` | the one before `*1`                    |
+| `*3` | the one before `*2`                    |
+| `*e` | the last error                         |
 
 ```
 user=> (+ 1 2)
@@ -45,29 +46,30 @@ user=> (* *1 10)
 30
 ```
 
-Uma avaliação com erro não altera `*1`; ela só atualiza `*e`.
+An evaluation that fails does not change `*1`; it only updates `*e`.
 
-## Executar arquivos
+## Running files
 
-`bin/clojul arquivo.clj` avalia as formas em ordem e para no primeiro erro,
-com código de saída 1. Os argumentos após o arquivo ficam em
+`bin/clojul arquivo.clj` evaluates the forms in order and stops at the first
+error, with exit code 1. The arguments after the file are in
 `*command-line-args*`.
 
-Erros de leitura mostram `arquivo:linha:coluna`; erros de avaliação mostram
-`arquivo:linha`, a linha onde a forma começa.
+Read errors show `arquivo:linha:coluna`; evaluation errors show
+`arquivo:linha`, the line where the form starts.
 
-`-i` executa o arquivo e deixa as definições disponíveis no REPL que abre em
-seguida.
+`-i` runs the file and leaves its definitions available in the REPL that opens
+afterwards.
 
-## Códigos de saída
+## Exit codes
 
-| Código | Quando                                         |
-|--------|------------------------------------------------|
-| 0      | sucesso                                        |
-| 1      | erro ao executar arquivo ou ao avaliar `-e`    |
-| 2      | uso incorreto (opção desconhecida, `-e` sem expressão) |
+| Code | When                                           |
+|------|------------------------------------------------|
+| 0    | success                                        |
+| 1    | error running a file or evaluating `-e`        |
+| 2    | incorrect usage (unknown option, `-e` without an expression) |
 
-## Limitações
+## Limitations
 
-- Erros de avaliação não têm coluna, só a linha de início da forma (em arquivo).
-- Os erros do REPL saem em stdout.
+- Evaluation errors have no column, only the line where the form starts (in a
+  file).
+- REPL errors go to stdout.

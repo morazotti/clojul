@@ -1,7 +1,7 @@
 # Macros
 
-Macros são funções chamadas em tempo de compilação. Elas recebem as formas
-**não avaliadas** e devolvem a forma que será compilada no lugar da chamada.
+Macros are functions called at compile time. They receive the **unevaluated**
+forms and return the form that will be compiled in place of the call.
 
 ## defmacro
 
@@ -12,40 +12,40 @@ Macros são funções chamadas em tempo de compilação. Elas recebem as formas
 (unless true 1 2)    ;=> 2
 ```
 
-Forma: `(defmacro nome [doc] [params] corpo...)`, também com várias aridades e
-com `& resto`. O nome deve ser um símbolo simples.
+Form: `(defmacro name [doc] [params] body...)`, also with multiple arities and
+with `& rest`. The name must be a simple symbol.
 
-- Os argumentos chegam como dados (listas, símbolos, números...), sem avaliar.
-- Uma macro pode usar outra macro, e pode ser usada dentro de `fn` e `let`.
-- Um local com o mesmo nome sombreia a macro:
-  `(let [unless (fn [a b c] :local)] (unless 1 2 3))` chama o local.
-- Macros são **por namespace**: uma macro definida em `user` não existe depois
-  de `(in-ns 'other)`.
+- Arguments arrive as data (lists, symbols, numbers...), unevaluated.
+- A macro can use another macro, and can be used inside `fn` and `let`.
+- A local with the same name shadows the macro:
+  `(let [unless (fn [a b c] :local)] (unless 1 2 3))` calls the local.
+- Macros are **per namespace**: a macro defined in `user` does not exist after
+  `(in-ns 'other)`.
 
-## macroexpand-1 e macroexpand
+## macroexpand-1 and macroexpand
 
 ```clojure
 (defmacro unless2 [c a b] (list 'unless c a b))
 
 (macroexpand-1 '(unless2 a b c))  ;=> (unless a b c)
 (macroexpand   '(unless2 a b c))  ;=> (if a c b)
-(macroexpand '(foo 1))            ;=> (foo 1)   ; não é macro: volta igual
+(macroexpand '(foo 1))            ;=> (foo 1)   ; not a macro: returned unchanged
 ```
 
-`macroexpand-1` expande uma vez; `macroexpand` repete até a cabeça da forma
-deixar de ser macro. Formas que não são chamadas de macro voltam como estão.
-Dos dois lados da API Julia, `Clojul.macroexpand_1(form, env)` e
-`Clojul.macroexpand(form, env)` fazem o mesmo.
+`macroexpand-1` expands once; `macroexpand` repeats until the head of the form
+is no longer a macro. Forms that are not macro calls come back as they are.
+On the Julia API side, `Clojul.macroexpand_1(form, env)` and
+`Clojul.macroexpand(form, env)` do the same.
 
 ## syntax-quote (`` ` ``)
 
-O syntax-quote monta formas como um modelo. Dentro dele:
+Syntax-quote builds forms like a template. Inside it:
 
-| Sintaxe | Efeito |
-|---------|--------|
-| `~x`    | insere o valor de `x` |
-| `~@xs`  | insere os elementos de `xs` (splicing) |
-| `x#`    | símbolo gerado, único por syntax-quote |
+| Syntax | Effect |
+|--------|--------|
+| `~x`   | inserts the value of `x` |
+| `~@xs` | inserts the elements of `xs` (splicing) |
+| `x#`   | generated symbol, unique per syntax-quote |
 
 ```clojure
 (defmacro my-do [& body] `(do ~@body))
@@ -56,13 +56,13 @@ O syntax-quote monta formas como um modelo. Dentro dele:
 `#{~(+ 1 1)}                    ;=> #{2}
 ```
 
-`~` e `~@` funcionam em listas, vetores, sets e mapas. `~@` só vale dentro de
-uma sequência (`` `~@(list 1) `` é erro).
+`~` and `~@` work in lists, vectors, sets and maps. `~@` is only valid inside a
+sequence (`` `~@(list 1) `` is an error).
 
-### Qualificação de nomes
+### Name qualification
 
-Símbolos são qualificados com o namespace corrente, e o símbolo qualificado
-resolve para a var global:
+Symbols are qualified with the current namespace, and the qualified symbol
+resolves to the global var:
 
 ```clojure
 (def helper 1)
@@ -70,31 +70,31 @@ resolve para a var global:
 (macroexpand-1 '(refh))         ;=> (user/helper)
 ```
 
-Formas especiais (`if`, `let`, `do`...) e `&` ficam como estão. Um símbolo que
-não existe é qualificado com o namespace corrente do mesmo jeito.
+Special forms (`if`, `let`, `do`...) and `&` are left as they are. A symbol
+that does not exist is qualified with the current namespace all the same.
 
-### Gensym: macros sem captura
+### Gensym: macros without capture
 
-`x#` vira um símbolo único (`x__N__auto__`); todas as ocorrências de `x#` no
-mesmo syntax-quote são o mesmo símbolo.
+`x#` becomes a unique symbol (`x__N__auto__`); all occurrences of `x#` in the
+same syntax-quote are the same symbol.
 
 ```clojure
 (defmacro with-tmp [e] `(let [t# 10] (+ t# ~e)))
-(let [t 1] (with-tmp t))        ;=> 11   ; o t do usuário não é capturado
+(let [t 1] (with-tmp t))        ;=> 11   ; the user's t is not captured
 ```
 
-`(gensym)` e `(gensym "prefixo")` geram símbolos únicos direto, para uso
-manual.
+`(gensym)` and `(gensym "prefix")` generate unique symbols directly, for manual
+use.
 
-## Limitações
+## Limitations
 
-- Macros são por namespace; não são resolvidas por símbolo qualificado
+- Macros are per namespace; they are not resolved by qualified symbol
   (`ns/macro`).
-- Syntax-quote aninhado não é expandido.
-- `&form` e `&env` não existem.
-- `~@` aceita um valor que não é sequência (ex.: `` `(1 ~@5) ``) em vez de
-  dar erro, como o Clojure daria.
-- `~x` fora de syntax-quote dá erro de `clojure.core/unquote`.
-- `(macroexpand-1)` sem argumentos, ou de uma macro chamada com aridade
-  errada, vaza um `MethodError` do Julia em vez de `AnalyzerError`.
-- `compile_string` com `defmacro` executa o corpo da macro na compilação.
+- Nested syntax-quote is not expanded.
+- `&form` and `&env` do not exist.
+- `~@` accepts a non-sequence value (e.g. `` `(1 ~@5) ``) instead of raising an
+  error, as Clojure would.
+- `~x` outside syntax-quote raises a `clojure.core/unquote` error.
+- `(macroexpand-1)` with no arguments, or of a macro called with the wrong
+  arity, leaks a Julia `MethodError` instead of an `AnalyzerError`.
+- `compile_string` with `defmacro` runs the macro body at compile time.

@@ -1,46 +1,46 @@
 # clojul
 
-Clojure sobre o motor de Julia, da mesma maneira que Clojure roda na JVM e
-ClojureScript roda sobre JS. O clojul é um **compilador de Clojure para código
-Julia**: lê o texto Clojure, converte em expressões Julia e deixa o Julia
-compilá-las e executá-las.
+Clojure on top of the Julia engine, the same way Clojure runs on the JVM and
+ClojureScript runs on JS. clojul is a **Clojure-to-Julia compiler**: it reads
+Clojure text, converts it into Julia expressions and lets Julia compile and run
+them.
 
-> Estado: MVP. Cobre o núcleo da linguagem (veja [Escopo do MVP](#escopo-do-mvp));
-> o que fica de fora está listado logo abaixo.
+> Status: MVP. It covers the core of the language (see [MVP scope](#mvp-scope));
+> what is left out is listed right below it.
 
-## Instalação
+## Installation
 
-Requisitos: [Julia](https://julialang.org/downloads/) (testado com a 1.13).
-Não há outras dependências, nem JVM.
+Requirements: [Julia](https://julialang.org/downloads/) (tested with 1.13).
+There are no other dependencies, and no JVM.
 
 ```
-git clone <este repositório> clojul
+git clone <this repository> clojul
 cd clojul
-julia --project -e 'using Pkg; Pkg.test()'    # opcional: roda a suíte de testes
+julia --project -e 'using Pkg; Pkg.test()'    # optional: runs the test suite
 ```
 
-Para usar `clojul` de qualquer pasta, ponha `bin/` no `PATH` (ou faça um link
-simbólico de `bin/clojul`):
+To use `clojul` from any folder, put `bin/` on your `PATH` (or symlink
+`bin/clojul`):
 
 ```
 export PATH="$PWD/bin:$PATH"
 ```
 
-A primeira execução compila o pacote e demora alguns segundos.
+The first run compiles the package and takes a few seconds.
 
-## Uso
+## Usage
 
 ```
-bin/clojul                 # REPL (entrada multi-linha, histórico em ~/.clojul_history, *1 *2 *3 *e)
-bin/clojul arquivo.clj     # executa o arquivo (erros: arquivo:linha[:coluna])
-bin/clojul -e '(+ 1 2)'    # avalia uma expressão
-bin/clojul -i arquivo.clj  # executa e entra no REPL
+bin/clojul                 # REPL (multi-line input, history in ~/.clojul_history, *1 *2 *3 *e)
+bin/clojul arquivo.clj     # runs the file (errors: arquivo:linha[:coluna])
+bin/clojul -e '(+ 1 2)'    # evaluates an expression
+bin/clojul -i arquivo.clj  # runs the file and enters the REPL
 ```
 
-Sai com `:quit`, `(exit)` ou Ctrl-D. Para edição de linha com setas, use
-`rlwrap bin/clojul`. Detalhes em [docs/repl.md](docs/repl.md).
+Exit with `:quit`, `(exit)` or Ctrl-D. For line editing with the arrow keys,
+use `rlwrap bin/clojul`. Details in [docs/repl.md](docs/repl.md).
 
-Um exemplo completo. Salve como `fatorial.clj`:
+A complete example. Save it as `fatorial.clj`:
 
 ```clojure
 (defn fatorial [n]
@@ -59,7 +59,7 @@ $ bin/clojul fatorial.clj
 20
 ```
 
-No REPL:
+In the REPL:
 
 ```
 user=> (defn dobro [x] (* 2 x))
@@ -70,61 +70,61 @@ user=> (mapv dobro [1 2 3])
 [2 4 6]
 ```
 
-### Usando como biblioteca Julia
+### Using it as a Julia library
 
 ```julia
 using Clojul
 eval_string("(+ 1 2)")              # => 3
-read_string("(+ 1 2)")              # => a forma (+ 1 2), como dado
-compile_string("(+ 1 2)")           # => o código Julia gerado (um vetor de Expr)
+read_string("(+ 1 2)")              # => the form (+ 1 2), as data
+compile_string("(+ 1 2)")           # => the generated Julia code (a vector of Expr)
 ```
 
-`eval_string` e `compile_string` trabalham no namespace corrente (`user`).
+`eval_string` and `compile_string` work in the current namespace (`user`).
 
-## Escopo do MVP
+## MVP scope
 
-Dentro:
+In:
 
-- **Reader** de Clojure/EDN: listas, vetores, mapas, sets, keywords, símbolos,
-  números, strings, chars, `'`, `` ` ``, `~`, `~@`, `#_`, metadados.
-- **Estruturas de dados** persistentes (cópia na escrita): list, vector, map,
-  set, keyword, symbol.
-- **Formas especiais**: `def`, `fn` (várias aridades e `& resto`), `let`, `if`,
+- **Reader** for Clojure/EDN: lists, vectors, maps, sets, keywords, symbols,
+  numbers, strings, chars, `'`, `` ` ``, `~`, `~@`, `#_`, metadata.
+- Persistent **data structures** (copy on write): list, vector, map, set,
+  keyword, symbol.
+- **Special forms**: `def`, `fn` (multiple arities and `& rest`), `let`, `if`,
   `do`, `quote`, `loop`/`recur`.
-- **Macros**: `defmacro`, `macroexpand(-1)`, syntax-quote com `gensym`
-  (veja [docs/macros.md](docs/macros.md)).
-- **clojure.core mínimo**: `defn`, `when`, `cond`, `->`, `->>`, `and`, `or`,
+- **Macros**: `defmacro`, `macroexpand(-1)`, syntax-quote with `gensym`
+  (see [docs/macros.md](docs/macros.md)).
+- **Minimal clojure.core**: `defn`, `when`, `cond`, `->`, `->>`, `and`, `or`,
   `map`, `filter`, `reduce`, `into`, `range`, `take`, `group-by`, `assoc-in`,
-  `update`... A parte nativa está em Julia; o resto é escrito em Clojure
-  (`src/core.clj`) e compilado pelo próprio clojul.
-- **Namespaces** simples: `ns`, `in-ns`, um módulo Julia por namespace.
-- **REPL** e linha de comando.
+  `update`... The native part is in Julia; the rest is written in Clojure
+  (`src/core.clj`) and compiled by clojul itself.
+- Simple **namespaces**: `ns`, `in-ns`, one Julia module per namespace.
+- **REPL** and command line.
 
-Fica fora do MVP (hoje dá erro de símbolo não resolvido ou de compilação):
+Out of the MVP (today these give an unresolved-symbol or compilation error):
 
-- interop com Java/Julia (`.metodo`, `Classe/membro`);
-- protocolos e multimethods (`defprotocol`, `defmulti`, `defrecord`);
-- STM e estado mutável (`atom`, `ref`, `agent`);
+- Java/Julia interop (`.method`, `Class/member`);
+- protocols and multimethods (`defprotocol`, `defmulti`, `defrecord`);
+- STM and mutable state (`atom`, `ref`, `agent`);
 - `try`/`catch`/`throw`;
-- destructuring em `let`/`fn` (`[a b]`, `{:keys [...]}`);
-- namespaces completos (`require`, `:refer`, `:as`, símbolos qualificados de
-  outros namespaces);
-- sequências preguiçosas completas: `map`/`filter` devolvem objetos preguiçosos
-  **não memoizados** (iterar duas vezes reexecuta a função).
+- destructuring in `let`/`fn` (`[a b]`, `{:keys [...]}`);
+- full namespaces (`require`, `:refer`, `:as`, qualified symbols from other
+  namespaces);
+- full lazy sequences: `map`/`filter` return lazy objects that are **not
+  memoized** (iterating twice reruns the function).
 
-## Documentação
+## Documentation
 
-- [docs/arquitetura.md](docs/arquitetura.md): o caminho reader → analyzer → emitter.
-- [docs/repl.md](docs/repl.md): REPL e linha de comando.
-- [docs/macros.md](docs/macros.md): `defmacro`, `macroexpand` e syntax-quote.
+- [docs/arquitetura.md](docs/arquitetura.md): the reader → analyzer → emitter path.
+- [docs/repl.md](docs/repl.md): REPL and command line.
+- [docs/macros.md](docs/macros.md): `defmacro`, `macroexpand` and syntax-quote.
 
-## Estrutura do repositório
+## Repository layout
 
-| Caminho | Conteúdo |
-|---------|----------|
-| `src/` | o compilador e o runtime (veja a arquitetura) |
-| `src/core.clj` | `clojure.core` escrito em Clojure |
-| `bin/clojul` | o executável |
-| `test/` | testes (`Pkg.test()`) |
+| Path | Contents |
+|------|----------|
+| `src/` | the compiler and the runtime (see the architecture) |
+| `src/core.clj` | `clojure.core` written in Clojure |
+| `bin/clojul` | the executable |
+| `test/` | tests (`Pkg.test()`) |
 | `bench/` | benchmarks |
-| `docs/` | documentação |
+| `docs/` | documentation |
