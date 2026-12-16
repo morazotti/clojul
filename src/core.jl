@@ -55,22 +55,31 @@ function conj(m::PMap, e::PMap)
     m
 end
 dissoc(m::PMap) = m
+assoc(c, k, v) = throw(ArgumentError("assoc not supported on " * print_str(c)))
+disj(::Nothing, x) = nothing
 
 # ---- aritmética -------------------------------------------------------------
 
 _num(x::Number) = x
+_num(x::Bool) = throw(ArgumentError("Cannot cast " * print_str(x) * " to a number"))
 _num(x) = throw(ArgumentError("Cannot cast " * print_str(x) * " to a number"))
+
+# Inteiros de 64 bits estouram com erro (ArithmeticException em Clojure).
+function _arith(checked, f, x, y)
+    _num(x); _num(y)
+    x isa Int && y isa Int ? checked(x, y) : f(x, y)
+end
 
 add() = 0
 add(x) = _num(x)
-add(x, y) = _num(x) + _num(y)
+add(x, y) = _arith(Base.checked_add, +, x, y)
 add(x, y, zs...) = foldl(add, zs; init=add(x, y))
 mul() = 1
 mul(x) = _num(x)
-mul(x, y) = _num(x) * _num(y)
+mul(x, y) = _arith(Base.checked_mul, *, x, y)
 mul(x, y, zs...) = foldl(mul, zs; init=mul(x, y))
 sub(x) = -_num(x)
-sub(x, y) = _num(x) - _num(y)
+sub(x, y) = _arith(Base.checked_sub, -, x, y)
 sub(x, y, zs...) = foldl(sub, zs; init=sub(x, y))
 
 # Divisão exata de inteiros dá Int ou Rational (como o ratio de Clojure).
@@ -106,6 +115,7 @@ num_eq(xs...) = _chain(==, xs...)
 # Igualdade de Clojure: 1 e 1.0 são diferentes; listas e vetores se igualam.
 # (Dentro de coleções vale a isequal de data.jl.)
 function equiv(x, y)
+    (x isa Bool || y isa Bool) && return x === y
     x isa Number && y isa Number && return (x isa AbstractFloat) == (y isa AbstractFloat) && x == y
     x isa Number || y isa Number ? false : isequal(x, y)
 end
@@ -121,7 +131,7 @@ nil_p(x) = x === nothing
 some_p(x) = x !== nothing
 true_p(x) = x === true
 false_p(x) = x === false
-number_p(x) = x isa Number
+number_p(x) = x isa Number && !(x isa Bool)
 integer_p(x) = x isa Integer && !(x isa Bool)
 float_p(x) = x isa AbstractFloat
 string_p(x) = x isa AbstractString
