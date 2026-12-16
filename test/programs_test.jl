@@ -1,6 +1,6 @@
 using Clojul
 
-# Executa test/programs/NOME.clj num namespace limpo e devolve o que foi impresso em stdout.
+# Executa test/programs/NOME.cljl num namespace limpo e devolve o que foi impresso em stdout.
 function run_program(path)
     reset_namespaces!()
     src = read(path, String)
@@ -16,7 +16,7 @@ end
 
 @testset "programas de integração" begin
     dir = joinpath(@__DIR__, "programs")
-    progs = sort([f for f in readdir(dir) if endswith(f, ".clj")])
+    progs = sort([f for f in readdir(dir) if endswith(f, ".cljl")])
     @test length(progs) >= 4
     for f in progs
         name = splitext(f)[1]

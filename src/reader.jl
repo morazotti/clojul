@@ -218,6 +218,18 @@ function _read_hash!(r::PosReader)
         _next!(r)
         _read_form!(r, nothing, "forma após #_", line, col)
         DISCARD
+    elseif c == '?'
+        _next!(r)
+        _peek(r) == '(' || throw(ReaderError("#? espera uma lista (#?(:cljl x :default y))", line, col))
+        _next!(r)
+        items, = _read_seq!(r, ')', "reader conditional")
+        isodd(length(items)) && throw(ReaderError("#? precisa de pares característica/forma", line, col))
+        for i in 1:2:length(items)
+            k = items[i]
+            k isa Keyword || throw(ReaderError("#? espera keywords de característica", line, col))
+            (k == keyword("cljl") || k == keyword("default")) && return items[i+1]
+        end
+        DISCARD   # nenhum ramo serve: a forma some
     elseif c == '\''
         _next!(r)
         x = _read_form!(r, nothing, "forma após #'", line, col)

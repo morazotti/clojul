@@ -68,7 +68,7 @@ text.
 
 `src/namespace.jl` ties the stages together. Each namespace is a **Julia
 module** (without `Base`) plus its `Env`. When creating a namespace, clojul
-installs the native functions in it and compiles `src/core.clj`. `eval_string`
+installs the native functions in it and compiles `src/core.cljl`. `eval_string`
 runs the full path in the current namespace; `compile_string` stops at the
 `Expr` (it returns a vector, one element per form read).
 
@@ -79,7 +79,7 @@ runs the full path in the current namespace; `compile_string` stops at the
 | `src/data.jl` | persistent data structures and `print_str` |
 | `src/core.jl` | native `clojure.core` functions (`first`, `conj`, `assoc`...) |
 | `src/fastpaths.jl` | native, type-stable `range`, `map`, `filter`, `reduce`, `into`, `count` |
-| `src/core.clj` | the rest of `clojure.core`, in Clojure (`defn`, `when`, `cond`, `->`...) |
+| `src/core.cljl` | the rest of `clojure.core`, in Clojure (`defn`, `when`, `cond`, `->`...) |
 | `src/repl.jl` | REPL, `run_file` and `main` (used by `bin/clojul`) |
 
 **Data structures.** Immutable through copy on write: each operation returns a
@@ -92,7 +92,7 @@ single loop, which Julia specializes on the type of the source and the
 function. This is where the speed comes from (`bench/`). The price: the result
 is not memoized, so iterating it twice reruns the function.
 
-**core.clj.** It only uses what is already defined above it, in file order. To
+**core.cljl.** It only uses what is already defined above it, in file order. To
 add a derived function, write it in Clojure there; only move to Julia what
 needs performance or access to the runtime.
 
