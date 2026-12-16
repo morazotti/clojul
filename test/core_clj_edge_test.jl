@@ -1,9 +1,9 @@
-# Casos de borda de src/core.clj (clojure.core em Clojure). Valores esperados
+# Casos de borda de src/core.cljl (clojure.core em Clojure). Valores esperados
 # seguem Clojure, salvo as limitações conhecidas (seqs eager, sem destructuring).
 using Test
 using Clojul
 
-@testset "core.clj bordas" begin
+@testset "core.cljl bordas" begin
     reset_namespaces!()
     ev(s) = Clojul.print_str(eval_string(s))
 
@@ -241,7 +241,7 @@ using Clojul
 end
 
 # Divergências do Clojure (falham hoje).
-@testset "core.clj divergências do Clojure" begin
+@testset "core.cljl divergências do Clojure" begin
     reset_namespaces!()
     ev(s) = Clojul.print_str(eval_string(s))
 

@@ -8,6 +8,14 @@ compilá-las e executá-las.
 > Estado: MVP. Cobre o núcleo da linguagem (veja [Escopo do MVP](#escopo-do-mvp));
 > o que fica de fora está listado logo abaixo.
 
+## Extensões de arquivo
+
+- `.cljl`: Clojure sobre Julia (extensão própria; não conflita com clj-kondo, CIDER, clojure-lsp).
+- `.cljc`: código compartilhado; use `#?(:cljl ... :default ...)` para ramos próprios.
+- `.clj`: ainda aceito, com aviso na CLI.
+
+Busca por nome de namespace: `.cljl`, depois `.cljc`, depois `.clj` (`Clojul.find_source`).
+
 ## Instalação
 
 Requisitos: [Julia](https://julialang.org/downloads/) (testado com a 1.13).
@@ -32,15 +40,15 @@ A primeira execução compila o pacote e demora alguns segundos.
 
 ```
 bin/clojul                 # REPL (entrada multi-linha, histórico em ~/.clojul_history, *1 *2 *3 *e)
-bin/clojul arquivo.clj     # executa o arquivo (erros: arquivo:linha[:coluna])
+bin/clojul arquivo.cljl    # executa o arquivo (erros: arquivo:linha[:coluna])
 bin/clojul -e '(+ 1 2)'    # avalia uma expressão
-bin/clojul -i arquivo.clj  # executa e entra no REPL
+bin/clojul -i arquivo.cljl # executa e entra no REPL
 ```
 
 Sai com `:quit`, `(exit)` ou Ctrl-D. Para edição de linha com setas, use
 `rlwrap bin/clojul`. Detalhes em [docs/repl.md](docs/repl.md).
 
-Um exemplo completo. Salve como `fatorial.clj`:
+Um exemplo completo. Salve como `fatorial.cljl`:
 
 ```clojure
 (defn fatorial [n]
@@ -54,7 +62,7 @@ Um exemplo completo. Salve como `fatorial.clj`:
 ```
 
 ```
-$ bin/clojul fatorial.clj
+$ bin/clojul fatorial.cljl
 3628800
 20
 ```
@@ -96,7 +104,7 @@ Dentro:
 - **clojure.core mínimo**: `defn`, `when`, `cond`, `->`, `->>`, `and`, `or`,
   `map`, `filter`, `reduce`, `into`, `range`, `take`, `group-by`, `assoc-in`,
   `update`... A parte nativa está em Julia; o resto é escrito em Clojure
-  (`src/core.clj`) e compilado pelo próprio clojul.
+  (`src/core.cljl`) e compilado pelo próprio clojul.
 - **Namespaces** simples: `ns`, `in-ns`, um módulo Julia por namespace.
 - **REPL** e linha de comando.
 
@@ -123,7 +131,7 @@ Fica fora do MVP (hoje dá erro de símbolo não resolvido ou de compilação):
 | Caminho | Conteúdo |
 |---------|----------|
 | `src/` | o compilador e o runtime (veja a arquitetura) |
-| `src/core.clj` | `clojure.core` escrito em Clojure |
+| `src/core.cljl` | `clojure.core` escrito em Clojure |
 | `bin/clojul` | o executável |
 | `test/` | testes (`Pkg.test()`) |
 | `bench/` | benchmarks |
