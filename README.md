@@ -1,1 +1,1 @@
-Este repositório é pra escrever clojure sobre o motor de Julia, da mesma maneira que Clojure roda na JVM e temos ClojureScript, que roda sobre js.
+This repository is for writing Clojure on top of the Julia engine, in the same way that Clojure runs on the JVM and ClojureScript runs on JS.
