@@ -4,4 +4,5 @@ using Clojul
 @testset "Clojul" begin
     @test Clojul isa Module
     include("data_test.jl")
+    include("reader_test.jl")
 end
