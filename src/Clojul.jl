@@ -7,6 +7,7 @@ include("emitter.jl")
 include("fastpaths.jl")
 include("namespace.jl")
 include("core.jl")
+include("repl.jl")
 
 export Sym, Keyword, keyword, PList, PVector, PMap, PSet,
        list, vector, hashmap, hashset, assoc, dissoc, disj,
@@ -16,6 +17,7 @@ export Sym, Keyword, keyword, PList, PVector, PMap, PSet,
        emit, eval_form, macroexpand_1, macroexpand, new_namespace,
        PRange, range_, map_, filter_, reduce_, into, reduced, reduced_p,
        Namespace, create_ns, find_ns, current_ns, in_ns, reset_namespaces!, eval_string, compile_string
+export repl, run_file, input_complete
 # conj, get, first, count, keys, contains, vec colidem com Base: use Clojul.conj etc.
 
 end # module
