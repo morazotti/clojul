@@ -8,6 +8,8 @@ using Clojul
     include("data_edge_test.jl")
     include("reader_edge_test.jl")
     include("analyzer_test.jl")
+    include("core_test.jl")
+    include("core_edge_test.jl")
     include("emitter_test.jl")
     include("emitter_edge_test.jl")
     include("namespace_test.jl")
