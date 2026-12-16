@@ -1,5 +1,7 @@
 module Clojul
 
+import REPL
+
 include("data.jl")
 include("reader.jl")
 include("analyzer.jl")

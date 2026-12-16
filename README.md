@@ -37,8 +37,8 @@ bin/clojul -e '(+ 1 2)'    # avalia uma expressão
 bin/clojul -i arquivo.clj  # executa e entra no REPL
 ```
 
-Sai com `:quit`, `(exit)` ou Ctrl-D. Para edição de linha com setas, use
-`rlwrap bin/clojul`. Detalhes em [docs/repl.md](docs/repl.md).
+Sai com `:quit`, `(exit)` ou Ctrl-D. Em terminal o REPL já traz edição de
+linha (setas, histórico, Ctrl-A/E/R), sem `rlwrap`. Detalhes em [docs/repl.md](docs/repl.md).
 
 Um exemplo completo. Salve como `fatorial.clj`:
 
