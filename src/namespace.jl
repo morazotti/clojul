@@ -38,11 +38,24 @@ const BUILTINS = Pair{String,Any}[
 function _install_builtins!(ns::Namespace)
     ns.env.mod[] = ns.mod
     env = ns.env
-    for (n, f) in [BUILTINS;
+    for (n, f) in [BUILTINS; collect(CORE);
                    "macroexpand-1" => (f -> macroexpand_1(f, env));
                    "macroexpand" => (f -> macroexpand(f, env))]
         Core.eval(ns.mod, Expr(:global, Expr(:(=), Symbol(n), f)))
         push!(ns.env.globals, Sym(n))
+    end
+    _load_core_clj!(ns)
+end
+
+# core.clj é lido uma vez; cada namespace novo compila as formas em si mesmo
+# (macros de syntax-quote qualificam com o nome do próprio ns).
+const CORE_CLJ = joinpath(@__DIR__, "core.clj")
+const CORE_FORMS = Ref{Vector{Any}}()
+
+function _load_core_clj!(ns::Namespace)
+    isassigned(CORE_FORMS) || (CORE_FORMS[] = read_all(read(CORE_CLJ, String)))
+    for f in CORE_FORMS[]
+        eval_form(f, ns.mod, ns.env)
     end
 end
 

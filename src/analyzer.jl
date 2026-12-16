@@ -136,6 +136,11 @@ function _an(l::PList, env, tail)
     isempty(l) && return Const(l)
     items = l.items
     head = items[1] isa WithMeta ? items[1].form : items[1]
+    # ns/macro do próprio namespace (vindo de syntax-quote) é a macro simples
+    if head isa Sym && head.ns !== nothing && head.ns == env.ns.name &&
+       haskey(env.macros, Sym(head.name))
+        head = Sym(head.name)
+    end
     if head isa Sym && head.ns === nothing && !(haskey(env.locals, head))
         n = head.name
         n == "quote" && return _an_quote(l)
