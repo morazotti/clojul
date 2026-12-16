@@ -26,6 +26,7 @@ const BUILTINS = Pair{String,Any}[
     "=" => _cmpchain(==),
     "inc" => x -> x + 1, "dec" => x -> x - 1,
     "not" => x -> !truthy(x),
+    "gensym" => (p="G__",) -> Sym(string(p, (_gensym_counter[] += 1))),
     "range" => range_, "map" => map_, "filter" => filter_, "reduce" => reduce_,
     "into" => into, "reduced" => reduced, "reduced?" => reduced_p, "count" => count,
     "list" => (xs...) -> list(xs...),
@@ -35,7 +36,11 @@ const BUILTINS = Pair{String,Any}[
 ]
 
 function _install_builtins!(ns::Namespace)
-    for (n, f) in BUILTINS
+    ns.env.mod[] = ns.mod
+    env = ns.env
+    for (n, f) in [BUILTINS;
+                   "macroexpand-1" => (f -> macroexpand_1(f, env));
+                   "macroexpand" => (f -> macroexpand(f, env))]
         Core.eval(ns.mod, Expr(:global, Expr(:(=), Symbol(n), f)))
         push!(ns.env.globals, Sym(n))
     end
@@ -44,7 +49,7 @@ end
 "Namespace de nome `name`, criado (com os builtins) se ainda não existir."
 function create_ns(name::Sym)
     Base.get!(NAMESPACES, name) do
-        ns = Namespace(name, new_namespace(Symbol(print_str(name))), Env())
+        ns = Namespace(name, new_namespace(Symbol(print_str(name))), Env(; ns=name))
         _install_builtins!(ns)
         ns
     end

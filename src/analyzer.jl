@@ -62,26 +62,37 @@ struct SetNode <: Node; items::Vector{Node}; end
 
 # `globals` é compartilhado (def o preenche); `locals` e `recur_arity` são
 # imutáveis por escopo. `recur_arity` é a aridade do alvo de recur mais interno.
+# `macros` (nome -> função que recebe as formas não avaliadas), `mod` (onde
+# defmacro avalia o corpo; criado sob demanda) e `ns` (nome do namespace, usado
+# por syntax-quote) são compartilhados entre os escopos.
 struct Env
     globals::Set{Sym}
     locals::Dict{Sym,Binding}
     recur_arity::Union{Nothing,Int}
     counter::Ref{Int}
+    macros::Dict{Sym,Any}
+    mod::Ref{Union{Nothing,Module}}
+    ns::Sym
 end
 
-Env(globals=Sym[]) = Env(Set{Sym}(globals), Dict{Sym,Binding}(), nothing, Ref(0))
+Env(globals=Sym[]; ns::Sym=Sym("user")) =
+    Env(Set{Sym}(globals), Dict{Sym,Binding}(), nothing, Ref(0), Dict{Sym,Any}(),
+        Ref{Union{Nothing,Module}}(nothing), ns)
+
+_rebuild(env::Env, locals, recur_arity) =
+    Env(env.globals, locals, recur_arity, env.counter, env.macros, env.mod, env.ns)
 
 function _with(env::Env, bs::Vector{Binding}; recur_arity=env.recur_arity)
     locals = copy(env.locals)
     for b in bs
         locals[b.name] = b
     end
-    Env(env.globals, locals, recur_arity, env.counter)
+    _rebuild(env, locals, recur_arity)
 end
 
 _newbinding(env::Env, s::Sym) = Binding(s, (env.counter[] += 1))
 
-const SPECIAL_FORMS = Set(Sym.(["def", "fn", "let", "if", "do", "quote", "loop", "recur"]))
+const SPECIAL_FORMS = Set(Sym.(["def", "fn", "let", "if", "do", "quote", "loop", "recur", "defmacro", "syntax-quote"]))
 
 # ---- API --------------------------------------------------------------------
 
@@ -95,7 +106,7 @@ analyze(form, env::Env=Env(); tail::Bool=false) = _an(form, env, tail)
 
 # Em posição não-tail, recur é inválido: o alvo some do ambiente.
 _nt(env::Env) = env.recur_arity === nothing ? env :
-    Env(env.globals, env.locals, nothing, env.counter)
+    _rebuild(env, env.locals, nothing)
 
 _an(x::WithMeta, env, tail) = _an(x.form, env, tail)
 _an(x::Union{Number,AbstractString,Char,Bool,Nothing,Keyword}, env, tail) = Const(x)
@@ -106,6 +117,11 @@ function _an(s::Sym, env, tail)
         return LocalRef(env.locals[s])
     end
     s in env.globals && return VarRef(s)
+    # ns/x do próprio namespace (vindo de syntax-quote) é o global x
+    if s.ns !== nothing && s.ns == env.ns.name
+        plain = Sym(s.name)
+        plain in env.globals && return VarRef(plain)
+    end
     throw(AnalyzerError("não foi possível resolver o símbolo: $(print_str(s))"))
 end
 
@@ -130,9 +146,39 @@ function _an(l::PList, env, tail)
         n == "recur" && return _an_recur(l, env, tail)
         n == "fn" && return _an_fn(l, env)
         n == "def" && return _an_def(l, env)
+        n == "defmacro" && return _an_defmacro(l, env)
+        n == "syntax-quote" && return _an_syntax_quote(l, env)
+        haskey(env.macros, head) && return _an(_expand_macro(env.macros[head], l), env, tail)
     end
     e = _nt(env)
     Invoke(_an(head, e, false), Node[_an(x, e, false) for x in items[2:end]])
+end
+
+# Macros são funções chamadas na compilação com as formas não avaliadas.
+# invokelatest: a função foi definida (eval) depois do início da chamada atual.
+_expand_macro(f, l::PList) = Base.invokelatest(f, l.items[2:end]...)
+
+_macro_head(form, env) = form isa PList && !isempty(form) && form.items[1] isa Sym &&
+    (h = form.items[1]; h.ns === nothing && !haskey(env.locals, h) && !(h in SPECIAL_FORMS) &&
+     haskey(env.macros, h)) ? env.macros[form.items[1]] : nothing
+
+"""
+    macroexpand_1(form, env) -> forma
+
+Expande `form` uma vez se for uma chamada de macro; senão a devolve.
+"""
+function macroexpand_1(form, env::Env=Env())
+    f = _macro_head(form, env)
+    f === nothing ? form : _expand_macro(f, form)
+end
+
+"Expande `form` repetidamente até a cabeça deixar de ser macro."
+function macroexpand(form, env::Env=Env())
+    while true
+        f = _macro_head(form, env)
+        f === nothing && return form
+        form = _expand_macro(f, form)
+    end
 end
 
 # ---- Formas especiais -------------------------------------------------------
@@ -218,7 +264,7 @@ function _an_fn(l, env)
     end
     isempty(items) && throw(AnalyzerError("fn espera um vetor de parâmetros"))
     fenv = name === nothing ? env : _with(env, [name])
-    fenv = Env(fenv.globals, fenv.locals, nothing, fenv.counter)
+    fenv = _rebuild(fenv, fenv.locals, nothing)
     first = items[1] isa WithMeta ? items[1].form : items[1]
     clauses = first isa PVector ? [items] :
         [c isa PList ? c.items : throw(AnalyzerError("cada aridade de fn deve ser uma lista (params corpo...)")) for c in items]
@@ -294,4 +340,93 @@ function _an_def(l, env)
     push!(env.globals, s)  # permite referência recursiva no valor
     init = n >= 3 ? _an(l.items[end], _nt(env), false) : nothing
     Def(s, init, doc)
+end
+
+# ---- Macros e syntax-quote --------------------------------------------------
+
+# (defmacro nome [doc] [params] corpo...) ou com várias aridades. O corpo vira
+# um fn avaliado já no módulo do ambiente; a função é registrada em env.macros
+# e também definida como var.
+function _an_defmacro(l, env)
+    length(l) >= 3 || throw(AnalyzerError("defmacro espera nome e corpo"))
+    s = l.items[2]
+    s isa WithMeta && (s = s.form)
+    s isa Sym && s.ns === nothing ||
+        throw(AnalyzerError("o nome de defmacro deve ser um símbolo simples"))
+    rest = l.items[3:end]
+    doc = nothing
+    if rest[1] isa AbstractString && length(rest) > 1
+        doc = String(rest[1]); rest = rest[2:end]
+    end
+    push!(env.globals, s)
+    fnnode = _an_fn(PList(Any[Sym("fn"); rest...]), _nt(env))
+    mod = env.mod[] === nothing ? (env.mod[] = new_namespace()) : env.mod[]
+    f = Core.eval(mod, emit(fnnode))
+    env.macros[s] = f
+    Def(s, Const(f), doc)
+end
+
+const _gensym_counter = Ref(0)
+
+# Fragmentos de coleção montados em tempo de execução pelo syntax-quote.
+_sq_one(x) = Any[x]
+_sq_splice(::Nothing) = Any[]
+_sq_splice(c) = Any[x for x in c]
+_sq_flat(frags...) = Any[x for f in frags for x in f]
+_sq_list(frags...) = PList(_sq_flat(frags...))
+_sq_vector(frags...) = PVector(_sq_flat(frags...))
+_sq_set(frags...) = hashset(_sq_flat(frags...)...)
+_sq_map(frags...) = hashmap(_sq_flat(frags...)...)
+
+function _an_syntax_quote(l, env)
+    length(l) == 2 || throw(AnalyzerError("syntax-quote espera exatamente 1 argumento"))
+    _sq(l.items[2], env, Dict{String,Sym}())
+end
+
+const _UNQUOTE = Sym("clojure.core", "unquote")
+const _UNQUOTE_SPLICING = Sym("clojure.core", "unquote-splicing")
+
+_is_call(x, s::Sym) = x isa PList && length(x) == 2 && x.items[1] == s
+
+# Símbolo dentro de syntax-quote: x# vira gensym (um por syntax-quote), formas
+# especiais e & ficam como estão, o resto é qualificado com o namespace.
+function _sq_sym(s::Sym, env, gens)
+    if s.ns === nothing && length(s.name) > 1 && endswith(s.name, "#")
+        return get!(gens, s.name) do
+            Sym(string(s.name[1:end-1], "__", (_gensym_counter[] += 1), "__auto__"))
+        end
+    end
+    (s.ns !== nothing || s in SPECIAL_FORMS || s.name == "&") && return s
+    Sym(env.ns.name, s.name)
+end
+
+function _sq_elems(items, env, gens)
+    frags = Node[]
+    for x in items
+        x isa WithMeta && (x = x.form)
+        if _is_call(x, _UNQUOTE_SPLICING)
+            push!(frags, Invoke(Const(_sq_splice), Node[_an(x.items[2], _nt(env), false)]))
+        else
+            push!(frags, Invoke(Const(_sq_one), Node[_sq(x, env, gens)]))
+        end
+    end
+    frags
+end
+
+function _sq(x, env, gens)
+    x isa WithMeta && (x = x.form)
+    _is_call(x, _UNQUOTE) && return _an(x.items[2], _nt(env), false)
+    _is_call(x, _UNQUOTE_SPLICING) && throw(AnalyzerError("~@ fora de uma lista"))
+    x isa Sym && return Const(_sq_sym(x, env, gens))
+    x isa PList && return isempty(x) ? Const(x) : Invoke(Const(_sq_list), _sq_elems(x.items, env, gens))
+    x isa PVector && return Invoke(Const(_sq_vector), _sq_elems(x.items, env, gens))
+    x isa PSet && return Invoke(Const(_sq_set), _sq_elems(x.ks, env, gens))
+    if x isa PMap
+        kvs = Any[]
+        for k in x.ks
+            push!(kvs, k, x.d[k])
+        end
+        return Invoke(Const(_sq_map), _sq_elems(kvs, env, gens))
+    end
+    Const(x)
 end
