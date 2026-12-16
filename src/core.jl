@@ -1,1 +1,219 @@
-# core: a ser implementado
+# core: primitivas nativas de que clojure.core depende.
+#
+# Operam só sobre as estruturas de data.jl (e valores Julia: números, strings,
+# chars, bool, nothing = nil). seq é um protocolo mínimo: seq/first/rest/next.
+# Nomes Clojure que colidem com Base (+, <, =, not...) vivem em Julia com nomes
+# próprios (add, lt, equiv, not_) e são ligados ao nome Clojure na tabela CORE.
+
+# ---- seq --------------------------------------------------------------------
+
+# Elementos de qualquer "seqable" como Vector{Any}; erro nos demais.
+_items(::Nothing) = Any[]
+_items(c::Sequential) = c.items
+_items(s::PSet) = s.ks
+_items(m::PMap) = Any[PVector(Any[k, m.d[k]]) for k in m.ks]
+_items(s::AbstractString) = Any[c for c in s]
+_items(v::AbstractVector) = Any[v...]
+_items(x) = throw(ArgumentError("Don't know how to create a seq from: " * print_str(x)))
+
+seq(x) = (it = _items(x); isempty(it) ? nothing : PList(Any[it...]))
+first(c::Union{AbstractString,AbstractVector}) = (it = _items(c); isempty(it) ? nothing : it[1])
+first(m::PMap) = (it = _items(m); isempty(it) ? nothing : it[1])
+rest(x) = (it = _items(x); length(it) <= 1 ? PList(Any[]) : PList(it[2:end]))
+next(x) = (it = _items(x); length(it) <= 1 ? nothing : PList(it[2:end]))
+cons(x, coll) = PList(Any[x; _items(coll)])
+second(x) = first(next(x))
+last(x) = (it = _items(x); isempty(it) ? nothing : it[end])
+empty_p(x) = isempty(_items(x))
+
+# ---- count / nth / get ------------------------------------------------------
+
+count(x) = length(_items(x))
+nth(::Nothing, i::Integer) = nothing
+nth(::Nothing, i::Integer, default) = default
+function nth(x::Union{AbstractString,PSet,PMap}, i::Integer)
+    it = _items(x)
+    0 <= i < length(it) || throw(BoundsError(x, i))
+    it[i + 1]
+end
+nth(x::Union{AbstractString,PSet,PMap}, i::Integer, default) =
+    (it = _items(x); 0 <= i < length(it) ? it[i + 1] : default)
+get(s::AbstractString, i, default=nothing) =
+    i isa Integer && 0 <= i < length(s) ? _items(s)[i + 1] : default
+get(x, k, default=nothing) = default   # qualquer outro tipo: nil
+
+# ---- conj / assoc estendidos ------------------------------------------------
+
+conj(::Nothing, x, xs...) = conj(conj(nothing, x), xs...)
+conj(c::Coll) = c
+conj(::Nothing) = nothing
+conj(m::PMap, ::Nothing) = m
+function conj(m::PMap, e::PMap)
+    for k in e.ks
+        m = assoc(m, k, e.d[k])
+    end
+    m
+end
+dissoc(m::PMap) = m
+
+# ---- aritmética -------------------------------------------------------------
+
+_num(x::Number) = x
+_num(x) = throw(ArgumentError("Cannot cast " * print_str(x) * " to a number"))
+
+add() = 0
+add(x) = _num(x)
+add(x, y) = _num(x) + _num(y)
+add(x, y, zs...) = foldl(add, zs; init=add(x, y))
+mul() = 1
+mul(x) = _num(x)
+mul(x, y) = _num(x) * _num(y)
+mul(x, y, zs...) = foldl(mul, zs; init=mul(x, y))
+sub(x) = -_num(x)
+sub(x, y) = _num(x) - _num(y)
+sub(x, y, zs...) = foldl(sub, zs; init=sub(x, y))
+
+# Divisão exata de inteiros dá Int ou Rational (como o ratio de Clojure).
+function div2(x, y)
+    _num(x); _num(y)
+    if x isa Integer && y isa Integer
+        y == 0 && throw(DivideError())
+        r = x // y
+        return denominator(r) == 1 ? numerator(r) : r
+    end
+    x / y
+end
+div(x) = div2(1, x)
+div(x, y) = div2(x, y)
+div(x, y, zs...) = foldl(div2, zs; init=div2(x, y))
+
+inc(x) = add(x, 1)
+dec(x) = sub(x, 1)
+quot(x, y) = Base.div(_num(x), _num(y))
+rem(x, y) = Base.rem(_num(x), _num(y))
+mod(x, y) = Base.mod(_num(x), _num(y))
+
+# ---- comparação -------------------------------------------------------------
+
+_chain(f, x) = (_num(x); true)
+_chain(f, x, y, zs...) = f(_num(x), _num(y)) && (isempty(zs) || _chain(f, y, zs...))
+lt(xs...) = _chain(<, xs...)
+gt(xs...) = _chain(>, xs...)
+le(xs...) = _chain(<=, xs...)
+ge(xs...) = _chain(>=, xs...)
+num_eq(xs...) = _chain(==, xs...)
+
+# Igualdade de Clojure: 1 e 1.0 são diferentes; listas e vetores se igualam.
+# (Dentro de coleções vale a isequal de data.jl.)
+function equiv(x, y)
+    x isa Number && y isa Number && return (x isa AbstractFloat) == (y isa AbstractFloat) && x == y
+    x isa Number || y isa Number ? false : isequal(x, y)
+end
+equiv(x) = true
+equiv(x, y, zs...) = equiv(x, y) && (isempty(zs) || equiv(y, zs...))
+
+truthy(x) = !(x === nothing || x === false)
+not_(x) = !truthy(x)
+
+# ---- predicados -------------------------------------------------------------
+
+nil_p(x) = x === nothing
+some_p(x) = x !== nothing
+true_p(x) = x === true
+false_p(x) = x === false
+number_p(x) = x isa Number
+integer_p(x) = x isa Integer && !(x isa Bool)
+float_p(x) = x isa AbstractFloat
+string_p(x) = x isa AbstractString
+char_p(x) = x isa Char
+keyword_p(x) = x isa Keyword
+symbol_p(x) = x isa Sym
+list_p(x) = x isa PList
+seq_p(x) = x isa PList
+vector_p(x) = x isa PVector
+map_p(x) = x isa PMap
+set_p(x) = x isa PSet
+coll_p(x) = x isa Coll
+sequential_p(x) = x isa Sequential
+seqable_p(x) = x === nothing || x isa Coll || x isa AbstractString
+fn_p(x) = x isa Function
+zero_p(x) = _num(x) == 0
+pos_p(x) = _num(x) > 0
+neg_p(x) = _num(x) < 0
+even_p(x) = iseven(x)
+odd_p(x) = isodd(x)
+contains_p(c, k) = c === nothing ? false : contains(c, k)
+contains(::Nothing, k) = false
+contains(s::AbstractString, i) = i isa Integer && 0 <= i < length(s)
+
+# ---- construtores / utilitários --------------------------------------------
+
+identity(x) = x
+set(xs) = hashset(_items(xs)...)
+hash_map(kvs...) = hashmap(kvs...)
+vec(xs::Union{Nothing,Coll,AbstractString}) = PVector(Any[_items(xs)...])
+keys(::Nothing) = nothing
+vals(::Nothing) = nothing
+empty(c::PList) = PList(Any[])
+empty(c::PVector) = PVector(Any[])
+empty(c::PMap) = hashmap()
+empty(c::PSet) = hashset()
+empty(x) = nothing
+
+# ---- str / println ----------------------------------------------------------
+
+print_str(io::IO, x::Rational) = print(io, numerator(x), '/', denominator(x))
+
+# Forma "para humanos" (print/str): strings e chars crus no nível de topo.
+_display(io::IO, x::Union{AbstractString,Char}) = print(io, x)
+_display(io::IO, x) = print_str(io, x)
+
+str_part(::Nothing) = ""
+str_part(x::Union{AbstractString,Char}) = string(x)
+str_part(x) = print_str(x)
+str(xs...) = join((str_part(x) for x in xs), "")
+
+pr_str(xs...) = join((print_str(x) for x in xs), " ")
+function print_(xs...)
+    io = stdout
+    for (i, x) in enumerate(xs)
+        i > 1 && print(io, ' ')
+        x === nothing ? print(io, "nil") : _display(io, x)
+    end
+    nothing
+end
+function println(xs...)
+    print_(xs...)
+    Base.println(stdout)
+    nothing
+end
+function prn(xs...)
+    Base.println(stdout, pr_str(xs...))
+    nothing
+end
+
+# ---- tabela nome Clojure -> função -----------------------------------------
+
+const CORE = Dict{String,Any}(
+    "+" => add, "-" => sub, "*" => mul, "/" => div,
+    "<" => lt, ">" => gt, "<=" => le, ">=" => ge, "==" => num_eq,
+    "=" => equiv, "not" => not_,
+    "inc" => inc, "dec" => dec, "quot" => quot, "rem" => rem, "mod" => mod,
+    "first" => first, "rest" => rest, "next" => next, "cons" => cons,
+    "second" => second, "last" => last, "seq" => seq,
+    "conj" => conj, "count" => count, "get" => get, "assoc" => assoc,
+    "dissoc" => dissoc, "disj" => disj, "nth" => nth, "contains?" => contains_p,
+    "keys" => keys, "vals" => vals, "empty" => empty, "empty?" => empty_p,
+    "list" => list, "vector" => vector, "hash-map" => hash_map,
+    "hash-set" => hashset, "vec" => vec, "set" => set, "identity" => identity,
+    "nil?" => nil_p, "some?" => some_p, "true?" => true_p, "false?" => false_p,
+    "number?" => number_p, "integer?" => integer_p, "float?" => float_p,
+    "string?" => string_p, "char?" => char_p, "keyword?" => keyword_p,
+    "symbol?" => symbol_p, "list?" => list_p, "seq?" => seq_p,
+    "vector?" => vector_p, "map?" => map_p, "set?" => set_p, "coll?" => coll_p,
+    "sequential?" => sequential_p, "seqable?" => seqable_p, "fn?" => fn_p,
+    "zero?" => zero_p, "pos?" => pos_p, "neg?" => neg_p,
+    "even?" => even_p, "odd?" => odd_p,
+    "str" => str, "pr-str" => pr_str, "print" => print_, "println" => println,
+    "prn" => prn,
+)
