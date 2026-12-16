@@ -148,5 +148,6 @@ Analisa, emite e avalia uma forma lida em `mod`. Globais definidos por `def`
 em `mod` são reconhecidos pelo analyzer via `env`.
 """
 function eval_form(form, mod::Module=new_namespace(), env::Env=Env())
+    env.mod[] === nothing && (env.mod[] = mod)
     Core.eval(mod, emit(analyze(form, env)))
 end

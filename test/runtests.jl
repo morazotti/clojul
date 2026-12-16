@@ -12,4 +12,5 @@ using Clojul
     include("emitter_edge_test.jl")
     include("namespace_test.jl")
     include("namespace_edge_test.jl")
+    include("macro_test.jl")
 end
