@@ -66,7 +66,7 @@ function _repl_eval(text::AbstractString, out::IO, err::IO)
         try
             v = eval_form(f, current_ns())
             _push_result!(current_ns(), v)   # (ns ...) pode ter trocado o ns
-            Base.println(out, print_str(v))
+            Base.println(out, Base.invokelatest(print_str, v))
         catch e
             e isa InterruptException && rethrow()
             _report_error(err, e)
@@ -175,7 +175,7 @@ function main(args::AbstractVector{<:AbstractString}=ARGS)
         length(args) >= 2 || (Base.println(stderr, "clojul: -e precisa de uma expressão"); return 2)
         try
             for f in read_all(args[2])
-                Base.println(print_str(eval_form(f, current_ns())))
+                Base.println(Base.invokelatest(print_str, eval_form(f, current_ns())))
             end
         catch e
             _report_error(stderr, e)
