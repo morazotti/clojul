@@ -108,4 +108,39 @@ using Clojul
         @test an("^:a (quote x)") isa Const
         @test occursin("forma especial", err("(let [f if] f)"))
     end
+
+    @testset "casos de borda (tester)" begin
+        # recur mira o loop mais interno; loop interno fora de tail não vaza o alvo
+        @test occursin("esperava 1", err("(loop [i 0] (loop [j 0] (recur 1 2)))"))
+        @test an("(loop [i 0] (loop [j 0] (recur 1)) 2)") isa Loop
+        @test an("(loop [i 0] (if true (recur 1) (recur 2)))") isa Loop
+        @test an("(loop [i 0] (do (recur 1)))") isa Loop
+        @test an("(loop [] 1)") isa Loop
+        # recur em literais de coleção, na posição de função e no init de loop
+        @test occursin("tail position", err("(loop [i 0] {:a (recur 1)})"))
+        @test occursin("tail position", err("(loop [i 0] #{(recur 1)})"))
+        @test occursin("tail position", err("(loop [i 0] ((recur 1) 2))"))
+        @test occursin("tail position", err("(loop [i (recur 1)] 1)"))
+        @test occursin("tail position", err("(fn [x] (recur x) 1)"))
+        @test an("(loop [i 0] (quote (recur 1)))") isa Loop   # quote não analisa o conteúdo
+        # varargs: aridade de recur conta o rest como 1
+        @test occursin("esperava 1", err("(fn [& r] (recur))"))
+        @test occursin("esperava 2", err("(fn [a & r] (recur 1))"))
+        # def dentro de fn e def/doc malformados
+        @test an("(fn [x] (def y 1))") isa Fn
+        @test occursin("docstring", err("(def a 1 2)"))
+        @test occursin("def espera", err("(def)"))
+        @test occursin("def espera", err("(def a \"d\" 1 2)"))
+        # multi-aridade: variádica com mesmo número de fixos que outra fixa é válida
+        @test an("(fn ([a] 1) ([a & r] 2))") isa Fn
+        @test occursin("duas aridades", err("(fn ([] 1) ([] 2))"))
+        # bindings sequenciais com mesmo nome: o último vence, ids distintos
+        l = an("(let [x 1 x 2] x)")
+        @test l.body.binding === l.bindings[2][1] && l.bindings[1][1] !== l.bindings[2][1]
+        # mensagem do símbolo qualificado
+        @test occursin("foo/bar", err("(foo/bar 1)"))
+        # fn com nome não-símbolo e aridade que não é lista
+        @test occursin("lista", err("(fn 1 [] 1)"))
+        @test occursin("vetor de parâmetros", err("(fn ([] 1) (2 3))"))
+    end
 end
