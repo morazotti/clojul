@@ -184,3 +184,12 @@ function first(s::FastSeq)
     it === nothing ? nothing : it[1]
 end
 first(r::PRange) = isempty(r) ? nothing : Base.first(r.r)
+
+# duas fontes (caso comum, ex.: (map * r r)): estado em tupla concreta, sem
+# o map sobre tuplas heterogêneas do caso geral
+Base.iterate(s::MapSeq{F,Tuple{A,B}}) where {F,A,B} =
+    _map2(s, iterate(s.srcs[1]), iterate(s.srcs[2]))
+Base.iterate(s::MapSeq{F,Tuple{A,B}}, st) where {F,A,B} =
+    _map2(s, iterate(s.srcs[1], st[1]), iterate(s.srcs[2], st[2]))
+_map2(s, i1, i2) = (i1 === nothing || i2 === nothing) ? nothing :
+    (s.f(i1[1], i2[1]), (i1[2], i2[2]))
