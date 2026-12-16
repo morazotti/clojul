@@ -122,7 +122,6 @@ end
 equiv(x) = true
 equiv(x, y, zs...) = equiv(x, y) && (isempty(zs) || equiv(y, zs...))
 
-truthy(x) = !(x === nothing || x === false)
 not_(x) = !truthy(x)
 
 # ---- predicados -------------------------------------------------------------
