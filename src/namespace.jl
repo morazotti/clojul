@@ -26,6 +26,8 @@ const BUILTINS = Pair{String,Any}[
     "=" => _cmpchain(==),
     "inc" => x -> x + 1, "dec" => x -> x - 1,
     "not" => x -> !truthy(x),
+    "range" => range_, "map" => map_, "filter" => filter_, "reduce" => reduce_,
+    "into" => into, "reduced" => reduced, "reduced?" => reduced_p, "count" => count,
     "list" => (xs...) -> list(xs...),
     "vector" => (xs...) -> vector(xs...),
     "str" => (xs...) -> join((x === nothing ? "" : x isa AbstractString ? x : print_str(x) for x in xs)),

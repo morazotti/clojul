@@ -11,6 +11,7 @@
 _items(::Nothing) = Any[]
 _items(c::Sequential) = c.items
 _items(s::PSet) = s.ks
+_items(c::Union{PRange,FastSeq}) = Any[c...]
 _items(m::PMap) = Any[PVector(Any[k, m.d[k]]) for k in m.ks]
 _items(s::AbstractString) = Any[c for c in s]
 _items(v::AbstractVector) = Any[v...]
@@ -225,4 +226,6 @@ const CORE = Dict{String,Any}(
     "even?" => even_p, "odd?" => odd_p,
     "str" => str, "pr-str" => pr_str, "print" => print_, "println" => println,
     "prn" => prn,
+    "range" => range_, "map" => map_, "filter" => filter_, "reduce" => reduce_,
+    "into" => into, "reduced" => reduced, "reduced?" => reduced_p,
 )

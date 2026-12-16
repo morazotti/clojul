@@ -12,6 +12,8 @@ using Clojul
     include("core_edge_test.jl")
     include("emitter_test.jl")
     include("emitter_edge_test.jl")
+    include("fastpaths_test.jl")
+    include("fastpaths_edge_test.jl")
     include("namespace_test.jl")
     include("namespace_edge_test.jl")
 end
