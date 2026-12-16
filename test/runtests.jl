@@ -9,4 +9,5 @@ using Clojul
     include("reader_edge_test.jl")
     include("analyzer_test.jl")
     include("emitter_test.jl")
+    include("emitter_edge_test.jl")
 end
