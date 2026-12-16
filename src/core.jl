@@ -43,6 +43,12 @@ get(s::AbstractString, i, default=nothing) =
     i isa Integer && 0 <= i < length(s) ? _items(s)[i + 1] : default
 get(x, k, default=nothing) = default   # qualquer outro tipo: nil
 
+# keyword, map, set e vector são chamáveis como em Clojure: (:a m), (m :a), (#{1} x), ([1 2] 0)
+(k::Keyword)(m, default=nothing) = get(m, k, default)
+(m::PMap)(k, default=nothing) = get(m, k, default)
+(s::PSet)(k, default=nothing) = get(s, k, default)
+(v::PVector)(i, default=nothing) = get(v, i, default)
+
 # ---- conj / assoc estendidos ------------------------------------------------
 
 conj(::Nothing, x, xs...) = conj(conj(nothing, x), xs...)

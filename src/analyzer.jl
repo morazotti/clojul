@@ -163,9 +163,14 @@ end
 # invokelatest: a função foi definida (eval) depois do início da chamada atual.
 _expand_macro(f, l::PList) = Base.invokelatest(f, l.items[2:end]...)
 
-_macro_head(form, env) = form isa PList && !isempty(form) && form.items[1] isa Sym &&
-    (h = form.items[1]; h.ns === nothing && !haskey(env.locals, h) && !(h in SPECIAL_FORMS) &&
-     haskey(env.macros, h)) ? env.macros[form.items[1]] : nothing
+function _macro_head(form, env)
+    form isa PList && !isempty(form) && form.items[1] isa Sym || return nothing
+    h = form.items[1]
+    # ns/macro do próprio namespace (vindo de syntax-quote) é a macro simples
+    h.ns !== nothing && h.ns == env.ns.name && (h = Sym(h.name))
+    h.ns === nothing && !haskey(env.locals, h) && !(h in SPECIAL_FORMS) &&
+        haskey(env.macros, h) ? env.macros[h] : nothing
+end
 
 """
     macroexpand_1(form, env) -> forma
@@ -343,6 +348,7 @@ function _an_def(l, env)
         doc = String(l.items[3])
     end
     push!(env.globals, s)  # permite referência recursiva no valor
+    delete!(env.macros, s) # um def do mesmo nome substitui a macro
     init = n >= 3 ? _an(l.items[end], _nt(env), false) : nothing
     Def(s, init, doc)
 end
