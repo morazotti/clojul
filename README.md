@@ -10,3 +10,5 @@ bin/clojul -i arquivo.clj  # executa e entra no REPL
 ```
 
 Sai com `:quit`, `(exit)` ou Ctrl-D. Para edição de linha com setas, use `rlwrap bin/clojul`.
+
+Detalhes em [docs/repl.md](docs/repl.md).
