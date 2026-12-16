@@ -18,6 +18,21 @@ L = list; V = vector
         @test_throws ArgumentError C["+"](1, nothing)
         @test C["inc"](1) == 2 && C["dec"](1) == 0
     end
+    @testset "unchecked (wrap-around)" begin
+        mx, mn = typemax(Int), typemin(Int)
+        @test C["unchecked-add"](mx, 1) == mn
+        @test C["unchecked-subtract"](mn, 1) == mx
+        @test C["unchecked-multiply"](mx, 2) == -2
+        @test C["unchecked-inc"](mx) == mn
+        @test C["unchecked-dec"](mn) == mx
+        @test C["unchecked-negate"](mn) == mn
+        @test C["unchecked-add"](1, 2) == 3 && C["unchecked-negate"](5) == -5
+        @test_throws OverflowError C["+"](mx, 1)
+        @test_throws ArgumentError C["unchecked-add"](1, nothing)
+        @test eval_string("(unchecked-add 9223372036854775807 1)") == mn
+        @test_throws OverflowError eval_string("(+ 9223372036854775807 1)")
+        @test eval_string("(reduce unchecked-add (map * (range 1000) (range 1000)))") == 332833500
+    end
     @testset "comparação e igualdade" begin
         @test C["<"](1, 2, 3) && !C["<"](1, 3, 2)
         @test C[">"](3, 2, 1) && C["<="](1, 1, 2) && C[">="](2, 2, 1)
