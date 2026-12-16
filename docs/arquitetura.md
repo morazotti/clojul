@@ -66,7 +66,7 @@ Converte a AST em um `Expr` do Julia, pronto para `eval`; não gera texto.
 
 `src/namespace.jl` junta as etapas. Cada namespace é um **módulo Julia** (sem
 `Base`) mais o seu `Env`. Ao criar um namespace, o clojul instala nele as
-funções nativas e compila `src/core.clj`. `eval_string` roda o caminho completo
+funções nativas e compila `src/core.cljl`. `eval_string` roda o caminho completo
 no namespace corrente; `compile_string` para no `Expr` (devolve um vetor, um
 elemento por forma lida).
 
@@ -77,7 +77,7 @@ elemento por forma lida).
 | `src/data.jl` | estruturas de dados persistentes e `print_str` |
 | `src/core.jl` | funções nativas de `clojure.core` (`first`, `conj`, `assoc`...) |
 | `src/fastpaths.jl` | `range`, `map`, `filter`, `reduce`, `into`, `count` nativos e tipo-estáveis |
-| `src/core.clj` | o resto de `clojure.core`, em Clojure (`defn`, `when`, `cond`, `->`...) |
+| `src/core.cljl` | o resto de `clojure.core`, em Clojure (`defn`, `when`, `cond`, `->`...) |
 | `src/repl.jl` | REPL, `run_file` e `main` (usado por `bin/clojul`) |
 
 **Estruturas de dados.** Imutáveis por cópia na escrita: cada operação devolve
@@ -90,7 +90,7 @@ laço só, que o Julia especializa no tipo da fonte e da função. É daí que v
 velocidade (`bench/`). O preço: o resultado não é memoizado, então iterá-lo duas
 vezes reexecuta a função.
 
-**core.clj.** Só usa o que já foi definido acima dele, na ordem do arquivo. Para
+**core.cljl.** Só usa o que já foi definido acima dele, na ordem do arquivo. Para
 acrescentar uma função derivada, escreva-a em Clojure ali; só vá para Julia o
 que precisa de desempenho ou de acesso ao runtime.
 

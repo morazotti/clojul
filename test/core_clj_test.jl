@@ -1,8 +1,8 @@
-# clojure.core em Clojure (src/core.clj), compilado no boot de cada namespace.
+# clojure.core em Clojure (src/core.cljl), compilado no boot de cada namespace.
 using Test
 using Clojul
 
-@testset "core.clj" begin
+@testset "core.cljl" begin
     reset_namespaces!()
     ev(s) = Clojul.print_str(eval_string(s))
 

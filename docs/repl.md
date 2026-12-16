@@ -4,9 +4,9 @@ O executável `bin/clojul` abre o REPL ou executa código Clojure.
 
 ```
 bin/clojul                  # REPL
-bin/clojul arquivo.clj [args...]   # executa o arquivo
+bin/clojul arquivo.cljl [args...]   # executa o arquivo
 bin/clojul -e '(+ 1 2)'     # avalia uma expressão e imprime o resultado
-bin/clojul -i arquivo.clj   # executa o arquivo e entra no REPL
+bin/clojul -i arquivo.cljl   # executa o arquivo e entra no REPL
 bin/clojul -h               # ajuda
 ```
 
@@ -49,7 +49,7 @@ Uma avaliação com erro não altera `*1`; ela só atualiza `*e`.
 
 ## Executar arquivos
 
-`bin/clojul arquivo.clj` avalia as formas em ordem e para no primeiro erro,
+`bin/clojul arquivo.cljl` avalia as formas em ordem e para no primeiro erro,
 com código de saída 1. Os argumentos após o arquivo ficam em
 `*command-line-args*`.
 

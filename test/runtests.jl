@@ -18,6 +18,7 @@ using Clojul
     include("namespace_edge_test.jl")
     include("macro_test.jl")
     include("macro_edge_test.jl")
+    include("loader_test.jl")
     include("core_clj_test.jl")
     include("core_clj_edge_test.jl")
     include("repl_test.jl")
