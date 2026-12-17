@@ -1,0 +1,506 @@
+# compiler: forma lida (reader) -> Expr do Julia, direto, sem AST intermediário.
+#
+# Lisp-1, escopo léxico (o do Julia). Variáveis do usuário mantêm o nome no Expr
+# (kebab -> snake, sem sufixo #N); só as temporárias do compilador usam gensym,
+# com nome legível. Macros não são higiênicas (como em CL).
+#
+# Formas: quote quasiquote if progn when unless and or not cond let let* lambda
+# defun defmacro defvar defparameter setf setq dotimes dolist apply -> ->>
+# make-hash-table gethash (:k mapa [default]). Fora da v1: escopo dinâmico,
+# restarts, values.
+
+struct CompileError <: Exception
+    msg::String
+end
+Base.showerror(io::IO, e::CompileError) = print(io, "CompileError: ", e.msg)
+
+# nil e false são falsos; todo o resto é verdadeiro.
+truthy(x) = x !== nothing && x !== false
+
+"""
+Ambiente de compilação: módulo onde as definições são avaliadas, macros
+definidas (`defmacro`), globais declarados (`defvar`/`defparameter`) e os
+nomes léxicos visíveis.
+"""
+struct CEnv
+    mod::Module
+    macros::Dict{Symbol,Any}
+    globals::Set{Symbol}
+    locals::Set{Symbol}
+end
+new_env(mod::Module=Module()) = CEnv(mod, Dict{Symbol,Any}(), Set{Symbol}(), Set{Symbol}())
+_bind(env::CEnv, names) = CEnv(env.mod, env.macros, env.globals, union(env.locals, names))
+
+# ---- utilitários ------------------------------------------------------------
+
+const _R = GlobalRef
+_truthy_ref = _R(@__MODULE__, :truthy)
+
+_islist(x) = x isa Expr && x.head === :list
+_head(x) = _islist(x) && !isempty(x.args) ? x.args[1] : nothing
+_gensym(name) = gensym(name)
+
+# Operadores do CL com nome diferente no Julia.
+const OP_ALIASES = Dict{Symbol,Symbol}(:(=) => :(==), Symbol("/=") => :(!=),
+    :eq => :(===), :eql => :(===), :equal => :(==), :expt => :^)
+
+const BOOL_FNS = Set{Symbol}([:<, :>, :<=, :>=, :(==), :(!=), :(===), :(!==), :isa, :!,
+    :isempty, :isnothing, :in, :isequal, :isdefined, :haskey])
+
+_is_bool_expr(x::Bool) = true
+_is_bool_expr(x::Expr) =
+    (x.head === :call && (x.args[1] in BOOL_FNS || x.args[1] == _truthy_ref)) ||
+    (x.head in (:&&, :||) && all(_is_bool_expr, x.args))
+_is_bool_expr(x) = false
+
+# expr em posição de teste: Bool direto quando já é Bool, senão truthy(expr).
+_test(x) = _is_bool_expr(x) ? x : Expr(:call, _truthy_ref, x)
+
+_block(xs::Vector) = Expr(:block, xs...)
+
+function _mentions(form, names)
+    form isa Symbol && return form in names
+    form isa Expr && return any(a -> _mentions(a, names), form.args)
+    form isa AbstractVector && return any(a -> _mentions(a, names), form)
+    form isa AbstractDict && return any(p -> _mentions(p.first, names) || _mentions(p.second, names), form)
+    false
+end
+
+# ---- símbolos ---------------------------------------------------------------
+
+# a.b.c (ponto no meio) vira acesso qualificado a.b.c; `.+` e `..` ficam como estão.
+function _sym(s::Symbol)
+    s === :t && return true
+    str = String(s)
+    if length(str) > 1 && !startswith(str, ".") && !endswith(str, ".") &&
+       !startswith(str, "@") && occursin('.', str) && !occursin("..", str)
+        parts = split(str, '.')
+        all(p -> !isempty(p) && !isdigit(first(p)), parts) || return kebab_to_snake(s)
+        ex = kebab_to_snake(Symbol(parts[1]))
+        for p in parts[2:end]
+            ex = Expr(:., ex, QuoteNode(kebab_to_snake(Symbol(p))))
+        end
+        return ex
+    end
+    kebab_to_snake(s)
+end
+
+# ---- núcleo -----------------------------------------------------------------
+
+"""
+    compile_form(form, env) -> Expr
+
+Compila uma forma lida para um Expr do Julia. `defmacro` e as macros
+usadas durante a compilação rodam em `env.mod`.
+"""
+compile_form(x::Symbol, env::CEnv) = _sym(x)
+compile_form(x::QuoteNode, env::CEnv) = x
+compile_form(x::Union{Number,AbstractString,AbstractChar,Bool,Nothing}, env::CEnv) = x
+compile_form(x::AbstractVector, env::CEnv) = Expr(:vect, (compile_form(e, env) for e in x)...)
+function compile_form(x::AbstractMatrix, env::CEnv)
+    rows = [Expr(:row, (compile_form(x[i, j], env) for j in axes(x, 2))...) for i in axes(x, 1)]
+    Expr(:vcat, rows...)
+end
+function compile_form(x::AbstractArray, env::CEnv)
+    # N-dimensional: constrói com reshape do vetor em ordem de coluna
+    Expr(:call, _R(Base, :reshape), Expr(:vect, (compile_form(e, env) for e in vec(x))...), size(x))
+end
+function compile_form(x::AbstractDict, env::CEnv)
+    isempty(x) && return Expr(:call, _R(Base, :Dict))
+    Expr(:call, _R(Base, :Dict),
+         (Expr(:call, :(=>), compile_form(k, env), compile_form(v, env)) for (k, v) in x)...)
+end
+compile_form(x, env::CEnv) = x  # valores já avaliados (ex.: vindos de macros)
+
+function compile_form(x::Expr, env::CEnv)
+    h = x.head
+    h === :list && return _compile_list(x, env)
+    h === :quote && return QuoteNode(x.args[1])
+    h === :quasiquote && return _qq(x.args[1], 1, env)
+    h === :unquote && throw(CompileError("unquote fora de quasiquote"))
+    h === :unquote_splice && throw(CompileError(",@ fora de quasiquote"))
+    if h === :.
+        a = x.args[1]
+        b = x.args[2]
+        return Expr(:., compile_form(a, env), b isa QuoteNode ? QuoteNode(kebab_to_snake(b.value)) : compile_form(b, env))
+    end
+    Expr(h, (compile_form(a, env) for a in x.args)...)
+end
+
+function _compile_list(x::Expr, env::CEnv)
+    isempty(x.args) && return nothing
+    f, args = x.args[1], x.args[2:end]
+    if f isa Symbol
+        kebab_to_snake(f) in env.locals || begin
+            haskey(env.macros, f) && return compile_form(_expand(f, args, env), env)
+            sf = get(SPECIAL, f, nothing)
+            sf === nothing || return sf(args, env)
+            startswith(String(f), "@") && return _macrocall(f, args, env)
+        end
+    elseif f isa QuoteNode
+        return _keyword_get(f, args, env)
+    elseif f === :(::)
+        return Expr(:(::), (compile_form(a, env) for a in args)...)
+    end
+    fc = compile_form(f, env)
+    fc isa Symbol && (fc = get(OP_ALIASES, fc, fc))
+    Expr(:call, fc, (compile_form(a, env) for a in args)...)
+end
+
+function _expand(name::Symbol, args, env::CEnv)
+    try
+        Base.invokelatest(env.macros[name], args...)
+    catch e
+        e isa MethodError && e.f === env.macros[name] &&
+            throw(CompileError("número de argumentos errado para a macro $name"))
+        rethrow()
+    end
+end
+
+"""Expande a macro de topo de `form` até não ser mais uma chamada de macro."""
+function macroexpand_form(form, env::CEnv)
+    while _islist(form) && _head(form) isa Symbol && haskey(env.macros, _head(form)) &&
+          !(kebab_to_snake(_head(form)) in env.locals)
+        form = _expand(_head(form), form.args[2:end], env)
+    end
+    form
+end
+
+_macrocall(f, args, env) =
+    Expr(:macrocall, f, LineNumberNode(0, :clojul), (compile_form(a, env) for a in args)...)
+
+function _keyword_get(k::QuoteNode, args, env)
+    1 <= length(args) <= 2 || throw(CompileError("(:$(k.value) mapa [default]): 1 ou 2 argumentos"))
+    d = length(args) == 2 ? compile_form(args[2], env) : nothing
+    Expr(:call, _R(Base, :get), compile_form(args[1], env), k, d)
+end
+
+# ---- corpo, parâmetros ------------------------------------------------------
+
+_body(forms, env) = isempty(forms) ? nothing : Expr(:block, (compile_form(f, env) for f in forms)...)
+
+# Parâmetro de lambda-list -> (Expr do parâmetro, nome introduzido)
+function _param(p, env)
+    if p isa Symbol
+        return _sym(p), kebab_to_snake(p)
+    elseif _islist(p) && _head(p) === :(::)
+        n = p.args[2]
+        n isa Symbol || throw(CompileError("parâmetro inválido: $(print_str(p))"))
+        return Expr(:(::), kebab_to_snake(n), compile_form(p.args[3], env)), kebab_to_snake(n)
+    end
+    throw(CompileError("parâmetro inválido: $(print_str(p))"))
+end
+
+# (a b &optional (c 1) &rest r &key (k 2)) -> (lista de params Julia, nomes)
+function _lambda_list(ll, env)
+    _islist(ll) || throw(CompileError("lista de parâmetros esperada, veio $(print_str(ll))"))
+    params, kws, names = Any[], Any[], Symbol[]
+    mode = :req
+    for p in ll.args
+        if p === Symbol("&optional"); mode = :opt; continue
+        elseif p === Symbol("&rest"); mode = :rest; continue
+        elseif p === Symbol("&key"); mode = :key; continue
+        end
+        if mode === :req
+            e, n = _param(p, env)
+            push!(params, e); push!(names, n)
+        elseif mode === :rest
+            e, n = _param(p, env)
+            push!(params, Expr(:..., e)); push!(names, n)
+        else
+            sym, init = p isa Symbol ? (p, nothing) :
+                (_islist(p) && length(p.args) in (1, 2)) ? (p.args[1], length(p.args) == 2 ? p.args[2] : nothing) :
+                throw(CompileError("parâmetro $(mode) inválido: $(print_str(p))"))
+            e, n = _param(sym, env)
+            push!(names, n)
+            kw = Expr(:kw, e, compile_form(init, env))
+            push!(mode === :opt ? params : kws, kw)
+        end
+    end
+    isempty(kws) || pushfirst!(params, Expr(:parameters, kws...))
+    params, names
+end
+
+function _lambda(ll, body, env)
+    params, names = _lambda_list(ll, env)
+    Expr(:function, Expr(:tuple, params...), _body_or_nil(body, _bind(env, names)))
+end
+_body_or_nil(forms, env) = isempty(forms) ? Expr(:block, nothing) : _body(forms, env)
+
+# ---- formas especiais -------------------------------------------------------
+
+const SPECIAL = Dict{Symbol,Function}()
+macro special(name, args, env, body)
+    :(SPECIAL[Symbol($name)] = ($(esc(args)), $(esc(env))) -> $(esc(body)))
+end
+
+function _arity(name, args, lo, hi=lo)
+    lo <= length(args) <= hi ||
+        throw(CompileError("($name ...): esperava $(lo == hi ? lo : "$lo a $hi") argumentos, veio $(length(args))"))
+end
+
+@special "quote" a e (_arity("quote", a, 1); QuoteNode(a[1]))
+@special "quasiquote" a e (_arity("quasiquote", a, 1); _qq(a[1], 1, e))
+
+@special "if" a e begin
+    _arity("if", a, 2, 3)
+    Expr(:if, _test(compile_form(a[1], e)), compile_form(a[2], e),
+         length(a) == 3 ? compile_form(a[3], e) : nothing)
+end
+@special "progn" a e Expr(:block, nothing, (compile_form(x, e) for x in a)...)
+@special "when" a e (_arity("when", a, 1, typemax(Int));
+    Expr(:if, _test(compile_form(a[1], e)), _body_or_nil(a[2:end], e), nothing))
+@special "unless" a e (_arity("unless", a, 1, typemax(Int));
+    Expr(:if, _test(compile_form(a[1], e)), nothing, _body_or_nil(a[2:end], e)))
+@special "not" a e (_arity("not", a, 1); Expr(:call, :!, _test(compile_form(a[1], e))))
+
+function _and(xs, env)
+    isempty(xs) && return true
+    c = compile_form(xs[1], env)
+    length(xs) == 1 && return c
+    rest = _and(xs[2:end], env)
+    _is_bool_expr(c) && return Expr(:if, c, rest, c)
+    t = _gensym("and_val")
+    Expr(:let, Expr(:block, Expr(:(=), t, c)), Expr(:block, Expr(:if, _test(t), rest, t)))
+end
+function _or(xs, env)
+    isempty(xs) && return nothing
+    c = compile_form(xs[1], env)
+    length(xs) == 1 && return c
+    rest = _or(xs[2:end], env)
+    _is_bool_expr(c) && return Expr(:if, c, c, rest)
+    t = _gensym("or_val")
+    Expr(:let, Expr(:block, Expr(:(=), t, c)), Expr(:block, Expr(:if, _test(t), t, rest)))
+end
+@special "and" a e _and(a, e)
+@special "or" a e _or(a, e)
+
+function _cond(clauses, env)
+    isempty(clauses) && return nothing
+    cl = clauses[1]
+    _islist(cl) && !isempty(cl.args) || throw(CompileError("cláusula de cond inválida: $(print_str(cl))"))
+    test, body = cl.args[1], cl.args[2:end]
+    (test === :t || test === true) && return _body_or_nil(body, env)
+    c = compile_form(test, env)
+    rest = _cond(clauses[2:end], env)
+    if isempty(body)  # (cond (x) ...) devolve o valor do teste
+        t = _gensym("cond_val")
+        return Expr(:let, Expr(:block, Expr(:(=), t, c)),
+                    Expr(:block, Expr(:if, _test(t), t, rest)))
+    end
+    Expr(:if, _test(c), _body_or_nil(body, env), rest)
+end
+@special "cond" a e _cond(a, e)
+
+# bindings de let: x | (x) | (x init)
+function _let_bindings(bs, who)
+    _islist(bs) || throw(CompileError("($who ...): lista de bindings esperada"))
+    map(bs.args) do b
+        b isa Symbol && return (b, nothing)
+        _islist(b) && length(b.args) in (1, 2) && b.args[1] isa Symbol ||
+            throw(CompileError("($who ...): binding inválido $(print_str(b))"))
+        (b.args[1], length(b.args) == 2 ? b.args[2] : nothing)
+    end
+end
+
+@special "let*" a e begin
+    _arity("let*", a, 1, typemax(Int))
+    bs = _let_bindings(a[1], "let*")
+    env = e
+    assigns = Any[]
+    for (n, init) in bs
+        push!(assigns, Expr(:(=), kebab_to_snake(n), compile_form(init, env)))
+        env = _bind(env, [kebab_to_snake(n)])
+    end
+    Expr(:let, Expr(:block, assigns...), _body_or_nil(a[2:end], env))
+end
+
+# let é paralelo (como em CL): se um init menciona um nome ligado antes no mesmo
+# let, os valores passam por temporárias.
+@special "let" a e begin
+    _arity("let", a, 1, typemax(Int))
+    bs = _let_bindings(a[1], "let")
+    names = [kebab_to_snake(n) for (n, _) in bs]
+    inits = [compile_form(i, e) for (_, i) in bs]
+    benv = _bind(e, names)
+    body = _body_or_nil(a[2:end], benv)
+    clash = any(i -> _mentions(bs[i][2], Set(first.(bs[1:i-1]))), 2:length(bs))
+    if clash
+        tmps = [_gensym(String(n)) for n in names]
+        inner = Expr(:let, Expr(:block, (Expr(:(=), n, t) for (n, t) in zip(names, tmps))...), body)
+        Expr(:let, Expr(:block, (Expr(:(=), t, i) for (t, i) in zip(tmps, inits))...), Expr(:block, inner))
+    else
+        Expr(:let, Expr(:block, (Expr(:(=), n, i) for (n, i) in zip(names, inits))...), body)
+    end
+end
+
+@special "lambda" a e (_arity("lambda", a, 1, typemax(Int)); _lambda(a[1], a[2:end], e))
+
+_strip_doc(body) = length(body) > 1 && body[1] isa AbstractString ? body[2:end] : body
+
+@special "defun" a e begin
+    _arity("defun", a, 2, typemax(Int))
+    name = a[1]
+    name isa Symbol || throw(CompileError("defun: nome inválido $(print_str(name))"))
+    params, names = _lambda_list(a[2], e)
+    push!(e.globals, kebab_to_snake(name))
+    Expr(:function, Expr(:call, kebab_to_snake(name), params...),
+         _body_or_nil(_strip_doc(a[3:end]), _bind(e, names)))
+end
+
+@special "defmacro" a e begin
+    _arity("defmacro", a, 2, typemax(Int))
+    name = a[1]
+    name isa Symbol || throw(CompileError("defmacro: nome inválido $(print_str(name))"))
+    fn = Core.eval(e.mod, _lambda(a[2], _strip_doc(a[3:end]), e))
+    e.macros[name] = fn
+    QuoteNode(name)
+end
+
+function _defglobal(a, e, who, always)
+    _arity(who, a, 1, 3)
+    n = a[1]
+    n isa Symbol || throw(CompileError("$who: nome inválido $(print_str(n))"))
+    s = kebab_to_snake(n)
+    push!(e.globals, s)
+    init = length(a) >= 2 ? compile_form(a[2], e) : nothing
+    def = Expr(:global, Expr(:(=), s, init))
+    always && return Expr(:block, def, QuoteNode(n))
+    Expr(:block, Expr(:if, Expr(:call, :!, Expr(:call, _R(Base, :isdefined), e.mod, QuoteNode(s))), def), QuoteNode(n))
+end
+@special "defvar" a e _defglobal(a, e, "defvar", false)
+@special "defparameter" a e _defglobal(a, e, "defparameter", true)
+
+# setf pragmático: variável, aref, gethash, campo (Mod:campo) ou getindex-like.
+function _setf1(place, val, e)
+    v = compile_form(val, e)
+    if place isa Symbol
+        s = kebab_to_snake(place)
+        asg = Expr(:(=), s, v)
+        return s in e.globals && !(s in e.locals) ? Expr(:block, Expr(:global, s), asg) : asg
+    elseif _islist(place) && _head(place) isa Symbol
+        h, args = place.args[1], place.args[2:end]
+        if h === :aref
+            isempty(args) && throw(CompileError("(setf (aref ...)): faltam argumentos"))
+            return Expr(:(=), Expr(:ref, (compile_form(x, e) for x in args)...), v)
+        elseif h === :gethash
+            _arity("gethash", args, 2, 3)
+            return Expr(:(=), Expr(:ref, compile_form(args[2], e), compile_form(args[1], e)), v)
+        end
+    elseif place isa Expr && place.head === :.
+        return Expr(:(=), compile_form(place, e), v)
+    end
+    throw(CompileError("setf: place inválido $(print_str(place))"))
+end
+function _setf(a, e)
+    (isempty(a) || isodd(length(a))) && throw(CompileError("setf: esperava pares place/valor"))
+    forms = [_setf1(a[i], a[i+1], e) for i in 1:2:length(a)]
+    length(forms) == 1 ? forms[1] : Expr(:block, forms...)
+end
+@special "setf" a e _setf(a, e)
+@special "setq" a e _setf(a, e)
+
+@special "dotimes" a e begin
+    _arity("dotimes", a, 1, typemax(Int))
+    spec = a[1]
+    _islist(spec) && length(spec.args) in (2, 3) && spec.args[1] isa Symbol ||
+        throw(CompileError("dotimes: (var n) esperado"))
+    v = kebab_to_snake(spec.args[1])
+    Expr(:for, Expr(:(=), v, Expr(:call, :(:), 0, Expr(:call, :-, compile_form(spec.args[2], e), 1))),
+         _body_or_nil(a[2:end], _bind(e, [v])))
+end
+@special "dolist" a e begin
+    _arity("dolist", a, 1, typemax(Int))
+    spec = a[1]
+    _islist(spec) && length(spec.args) in (2, 3) && spec.args[1] isa Symbol ||
+        throw(CompileError("dolist: (var seq) esperado"))
+    v = kebab_to_snake(spec.args[1])
+    Expr(:for, Expr(:(=), v, compile_form(spec.args[2], e)), _body_or_nil(a[2:end], _bind(e, [v])))
+end
+
+@special "apply" a e begin
+    _arity("apply", a, 2, typemax(Int))
+    fc = compile_form(a[1], e)
+    fc isa Symbol && (fc = get(OP_ALIASES, fc, fc))
+    Expr(:call, fc, (compile_form(x, e) for x in a[2:end-1])..., Expr(:..., compile_form(a[end], e)))
+end
+
+@special "make-hash-table" a e Expr(:call, _R(Base, :Dict))
+@special "gethash" a e begin
+    _arity("gethash", a, 2, 3)
+    Expr(:call, _R(Base, :get), compile_form(a[2], e), compile_form(a[1], e),
+         length(a) == 3 ? compile_form(a[3], e) : nothing)
+end
+
+# threading: (-> x (f a) g) = (g (f x a)); ->> põe x no fim.
+function _thread(a, last::Bool)
+    isempty(a) && throw(CompileError("$(last ? "->>" : "->"): falta a expressão inicial"))
+    acc = a[1]
+    for step in a[2:end]
+        acc = if _islist(step) && !isempty(step.args)
+            last ? Expr(:list, step.args..., acc) : Expr(:list, step.args[1], acc, step.args[2:end]...)
+        else
+            Expr(:list, step, acc)
+        end
+    end
+    acc
+end
+@special "->" a e compile_form(_thread(a, false), e)
+@special "->>" a e compile_form(_thread(a, true), e)
+
+# ---- quasiquote -------------------------------------------------------------
+
+# Constrói o código que, em tempo de execução, monta a forma com os unquotes
+# avaliados. `depth` conta quasiquotes aninhados.
+function _qq(x, depth, env)
+    if x isa Expr
+        if x.head === :unquote
+            depth == 1 && return compile_form(x.args[1], env)
+            return Expr(:call, _R(Core, :Expr), QuoteNode(:unquote), _qq(x.args[1], depth - 1, env))
+        elseif x.head === :quasiquote
+            return Expr(:call, _R(Core, :Expr), QuoteNode(:quasiquote), _qq(x.args[1], depth + 1, env))
+        end
+        return Expr(:call, _R(Core, :Expr), QuoteNode(x.head), _qq_items(x.args, depth, env)...)
+    elseif x isa Symbol
+        return QuoteNode(x)
+    elseif x isa AbstractVector
+        return Expr(:ref, _R(Core, :Any), _qq_items(x, depth, env)...)
+    elseif x isa QuoteNode
+        return QuoteNode(x)
+    elseif x isa AbstractDict || x isa AbstractArray
+        return QuoteNode(x)
+    end
+    x
+end
+function _qq_items(items, depth, env)
+    map(items) do it
+        if it isa Expr && it.head === :unquote_splice && depth == 1
+            Expr(:..., compile_form(it.args[1], env))
+        else
+            _qq(it, depth, env)
+        end
+    end
+end
+
+# ---- API --------------------------------------------------------------------
+
+"""
+    eval_form(form, env=new_env()) -> valor
+
+Compila e avalia uma forma de topo em `env.mod`. Uma forma por vez: cada
+`defmacro`/`defun` precisa estar avaliado antes de a forma seguinte ser compilada
+(World Age).
+"""
+function eval_form(form, env::CEnv=new_env())
+    ex = compile_form(form, env)
+    Base.invokelatest(Core.eval, env.mod, ex)
+end
+
+"Avalia todas as formas de `src`, uma por vez; devolve o valor da última."
+function eval_string(src::AbstractString, env::CEnv=new_env())
+    r = nothing
+    for f in read_all(src)
+        r = eval_form(f, env)
+    end
+    r
+end

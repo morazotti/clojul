@@ -8,4 +8,5 @@ using Clojul
     @test Clojul isa Module
     include("reader_test.jl")
     include("reader_edge_test.jl")
+    include("compiler_test.jl")
 end
