@@ -137,5 +137,6 @@ Fica fora do MVP (hoje dá erro de símbolo não resolvido ou de compilação):
 | `src/core.cljl` | `clojure.core` escrito em Clojure |
 | `bin/clojul` | o executável |
 | `test/` | testes (`Pkg.test()`) |
+| `test/programs/` | programas de exemplo em Common Lisp (`.lisp`), cada um com a saída esperada (`.out`); rodam com `load_file` |
 | `bench/` | benchmarks |
 | `docs/` | documentação |
