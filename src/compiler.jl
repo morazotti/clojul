@@ -30,7 +30,10 @@ struct CEnv
     globals::Set{Symbol}
     locals::Set{Symbol}
 end
-new_env(mod::Module=Module()) = CEnv(mod, Dict{Symbol,Any}(), Set{Symbol}(), Set{Symbol}())
+function new_env(mod::Module=Module())
+    import_core!(mod)
+    CEnv(mod, Dict{Symbol,Any}(), Set{Symbol}(), Set{Symbol}())
+end
 _bind(env::CEnv, names) = CEnv(env.mod, env.macros, env.globals, union(env.locals, names))
 
 # ---- utilitários ------------------------------------------------------------

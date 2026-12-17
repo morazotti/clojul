@@ -10,6 +10,8 @@ using Clojul
     include("reader_edge_test.jl")
     include("compiler_test.jl")
     include("compiler_edge_test.jl")
+    include("core_test.jl")
+    include("core_edge_test.jl")
     include("broadcast_test.jl")
     include("broadcast_edge_test.jl")
     include("loader_test.jl")
