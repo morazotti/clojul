@@ -179,8 +179,17 @@ dispatch is Julia's multiple dispatch, so several parameters can be specialized:
   methods, keeps the methods already defined.
 - Calling with no matching method raises Julia's `MethodError`, which names
   the function and the argument types.
-- Not supported: `(eql x)` specializers and the `:before`/`:after`/`:around`
-  qualifiers raise `CompileError`. `call-next-method` is not implemented:
+- `(eql v)` specializes on a value: `(defmethod f ((x (eql :a))) ...)`,
+  `(eql 1)`, any number of parameters. Julia dispatches on types only, so an
+  `eql` method registers its body in a table and defines a dispatcher
+  `f(x::Symbol)` (the type of `v`) that looks the value up (one `Dict` lookup
+  per call; `1` and `1.0` are different values) and, on a miss, falls back to
+  the general method (the same signature with `t` in place of the `eql`s), or
+  `MethodError` if there is none. Limits: a general method specialized on
+  exactly the dispatcher's type (`(x symbol)` next to `(eql :a)`) is replaced
+  by the dispatcher; `eql` cannot be combined with `&optional`/`&key`/`&rest`.
+- Not supported: the `:before`/`:after`/`:around` qualifiers raise
+  `CompileError`. `call-next-method` is not implemented:
   it compiles, then fails with `UndefVarError` when called. `defclass` does
   not exist.
 - Calling a method by keyword (`(f x :y 5)`) waits on Julia keyword-argument

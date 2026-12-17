@@ -82,7 +82,7 @@ using Lia
         @test_throws Lia.CompileError cmp("(defmethod 1 ((x t)) 1)")
         @test_throws Lia.CompileError cmp("(defmethod f ((x fixnum y)) 1)")
         @test_throws Lia.CompileError cmp("(defmethod f ((1 fixnum)) 1)")
-        @test_throws Lia.CompileError cmp("(defmethod f ((x (eql :a))) 1)")
+        @test_throws Lia.CompileError cmp("(defmethod f ((x (eql :a)) &key y) 1)")
         @test_throws Lia.CompileError cmp("(defmethod f :around ((x t)) 1)")
         # a issue diz CompileError; hoje compila e falha só na chamada (UndefVarError)
         @test_broken (try cmp("(defmethod f ((x t)) (call-next-method))"); false catch e; e isa Lia.CompileError end)
