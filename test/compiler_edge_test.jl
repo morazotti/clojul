@@ -190,7 +190,9 @@ end
 
     @testset "funções do usuário com &rest" begin
         ev("(defun rr (&rest r) r)", env)
-        # antes das kwargs `(rr 1 :a 2)` devolvia (:a 2); agora chama rr(1; a=2)
-        @test_broken ev("(rr 1 :a 2)", env) == Expr(:list, :a, 2)
+        # decisão: `(rr 1 :a 2)` chama rr(1; a=2) como qualquer função; &rest não
+        # coleta keywords. Para passá-las como dados: `(rr 1 'a 2)` ou `(list ...)`.
+        @test_throws MethodError ev("(rr 1 :a 2)", env)
+        @test ev("(rr 1 'a 2)", env) == (1, :a, 2)
     end
 end

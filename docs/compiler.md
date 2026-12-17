@@ -101,7 +101,9 @@ functions such as `sort` take keywords from Lisp:
   positional argument with no pair); as the value of a kwarg it just works:
   `(h 1 :k :v)` is `h(1; k=:v)`.
 - Core functions that read their own keywords (`reduce`, `make-array`...) keep
-  receiving them as positional values; `sort` (core) accepts `:rev` and `:by`.
+  receiving them as positional values; `sort` and `stable-sort` (core) accept `:rev` and `:by`.
+- A `&rest` function is called like any other: `(rr 1 :a 2)` is `rr(1; a=2)` and fails
+  with a `MethodError`; pass keywords as data with `'a` (`(rr 1 'a 2)`).
 
 ### setf
 

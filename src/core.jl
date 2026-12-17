@@ -151,7 +151,7 @@ sort(x; rev=false, by=identity) =
     _like(x, Base.sort(_items(x); by, rev=_truthy(rev), alg=Base.Sort.MergeSort))
 sort(x, pred; rev=false, by=identity) =
     _like(x, Base.sort(_items(x); by, rev=_truthy(rev), lt=(a, b) -> _truthy(pred(a, b)), alg=Base.Sort.MergeSort))
-stable_sort(x, pred...) = sort(x, pred...)
+stable_sort(x, pred...; kw...) = sort(x, pred...; kw...)
 
 identity(x) = x
 constantly(x) = (args...) -> x

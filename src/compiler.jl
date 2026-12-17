@@ -154,8 +154,8 @@ end
 
 # Funções do core que leem as próprias keywords como argumentos posicionais
 # (reduce, make-array...): ali `:k` continua sendo um valor. `sort` já aceita
-# kwargs do Julia.
-const _CORE_KEYWORD_FNS = (:sort,)
+# kwargs do Julia (`stable-sort` também).
+const _CORE_KEYWORD_FNS = (:sort, :stable_sort)
 
 # Chamada `(f a b :k v ...)`: os pares `:k v` no fim viram `f(a, b; k=v)`.
 # O sufixo começa na primeira keyword e só vale se todo o resto são pares
