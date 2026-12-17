@@ -380,7 +380,7 @@ function _defglobal(a, e, who, always)
     init = length(a) >= 2 ? compile_form(a[2], e) : nothing
     def = Expr(:global, Expr(:(=), s, init))
     always && return Expr(:block, def, QuoteNode(n))
-    Expr(:block, Expr(:if, Expr(:call, :!, Expr(:call, _R(Base, :isdefined), e.mod, QuoteNode(s))), def), QuoteNode(n))
+    Expr(:block, Expr(:if, Expr(:call, :!, Expr(:call, _R(Base, :isdefined), Expr(:macrocall, Symbol("@__MODULE__"), nothing), QuoteNode(s))), def), QuoteNode(n))
 end
 @special "defvar" a e _defglobal(a, e, "defvar", false)
 @special "defparameter" a e _defglobal(a, e, "defparameter", true)
