@@ -20,7 +20,7 @@ end
     e1 = new_env(); e2 = new_env()
     load_string("(defvar iso 1)", e1)
     @test load_string("iso", e1) == 1
-    @test_throws UndefVarError load_string("iso", e2)
+    @test_throws Lia.UndefinedSymbolError load_string("iso", e2)
 end
 
 @testset "REPL (bordas): Tab LaTeX" begin
