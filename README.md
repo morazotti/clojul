@@ -1,5 +1,5 @@
 # Lia
-![a](logo.webp)
+![a](assets/logo.webp)
 Um dialeto de **Common Lisp pragmático** sobre o motor de Julia, pensado para
 programação científica. A Lia é um **compilador de Lisp para código Julia**: lê o
 texto Lisp, converte em expressões Julia e deixa o Julia compilá-las e executá-las.
