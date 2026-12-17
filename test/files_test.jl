@@ -38,6 +38,13 @@ using Lia
             @test_throws Lia.CompileError ev(q("(with-open-file (s PATH :foo) 1)"))
             @test_throws ArgumentError ev(q("(with-open-file (s PATH :bar 1) 1)"))
         end
+        @testset "relative paths use the process cwd" begin
+            cd(d) do
+                ev("(write-file \"rel.txt\" \"r\")")
+                @test read(joinpath(d, "rel.txt"), String) == "r"
+                @test ev("(read-lines \"rel.txt\")") == ["r"]
+            end
+        end
         @testset "closes on error" begin
             env = new_env()
             ev(q("(defvar *h* nil)"), env)
