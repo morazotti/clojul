@@ -153,7 +153,7 @@ errpos(s) = try rse(s); nothing catch e; e isa ReaderError ? (e.line, e.col) : n
         @test_throws ReaderError rse("#{1}")
         @test_throws ReaderError rse("#_ x")
         @test_throws ReaderError rse("#?(:clj 1)")
-        @test_throws ReaderError rse("#+sbcl x")
+        @test_throws ReaderError rse("#+sbcl")
         @test_throws ReaderError rse("#.x")
         @test_throws ReaderError rse("#")
     end

@@ -121,7 +121,7 @@ L(args...) = Expr(:list, args...)
     end
 
     @testset "removed dispatches / outside v1" begin
-        for s in ("#{1 2}", "#_x", "#?(:a 1)", "#+sbcl x", "#-sbcl x", "#.x", "#p\"a\"", "#\"re\"", "##Inf")
+        for s in ("#{1 2}", "#_x", "#?(:a 1)", "#.x", "#p\"a\"", "#\"re\"", "##Inf")
             @test_throws ReaderError rs(s)
         end
     end
@@ -151,4 +151,48 @@ L(args...) = Expr(:list, args...)
         @test kebab_to_snake(Symbol("1-")) === Symbol("1-")
         @test kebab_to_snake(:plain) === :plain
     end
+end
+
+@testset "reader: #+ and #-" begin
+    f = Lia.FEATURES
+    @test :julia in f && :lia in f
+    @test rs("#+julia 1") === 1
+    @test rs("#-julia 1 2") === 2
+    @test rs("#+:julia 1") === 1                       # with colon
+    @test rs("(a #+nope b c)") == L(:a, :c)
+    @test rs("(a #-nope b c)") == L(:a, :b, :c)
+    # the platform
+    @test (rs("(#+linux 1 #-linux 2)") == L(1)) == Sys.islinux()
+    @test (rs("(#+windows 1 #-windows 2)") == L(1)) == Sys.iswindows()
+    # and / or / not
+    @test (rs("(#+(and julia (not windows)) 1)") == L(1)) == !Sys.iswindows()
+    @test rs("(x #+(and julia lia) y)") == L(:x, :y)
+    @test rs("(x #+(and julia nope) y)") == L(:x)
+    @test rs("(x #+(or nope julia) y)") == L(:x, :y)
+    @test rs("(x #+(or nope nada) y)") == L(:x)
+    @test rs("(x #+(not nope) y)") == L(:x, :y)
+    @test rs("(x #+(and) y)") == L(:x, :y)
+    @test rs("(x #+(or) y)") == L(:x)
+    # unknown feature = false; the skipped form is read but not compiled
+    @test rs("(x #+nope (undefined-fn 1 2) y)") == L(:x, :y)
+    @test rs("(x #+nope #+julia z y)") == L(:x, :y)
+    @test read_all("#+nope 1 2") == Any[2]
+    @test rs("#+nope 1 7") === 7
+    # *features* is modifiable
+    @test rs("(#+zzz 1)") == L()
+    push!(f, :zzz)
+    try
+        @test rs("(#+zzz 1)") == L(1)
+        @test rs("(#-zzz 1)") == L()
+    finally
+        filter!(!=(:zzz), f)
+    end
+    @test rs("(#+zzz 1)") == L()
+    # errors
+    e = try rs("(a\n #+(not a b) c)") catch e e end
+    @test e isa ReaderError && e.line == 2 && e.col == 2
+    @test_throws ReaderError rs("#+")
+    @test_throws ReaderError rs("#+julia")
+    @test_throws ReaderError rs("#+nope")
+    @test_throws ReaderError rs("#+(and 1) x")
 end
