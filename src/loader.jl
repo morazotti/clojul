@@ -122,3 +122,20 @@ function include_lisp(env::CEnv, name)
 end
 
 @special "load" a e (_arity("load", a, 1); Expr(:call, _R(@__MODULE__, :include_lisp), e, compile_form(a[1], e)))
+
+# `(compile-form 'f)`: devolve o Expr Julia que `f` geraria em `env`, sem avaliá-lo.
+# Um `'f` literal vai embrulhado em `Ref`: o lowering do Julia transformaria o
+# Expr(:list) de um QuoteNode em vetor ao passá-lo como argumento de chamada.
+_compile_form_value(env::CEnv, form) = compile_form(form isa Ref ? form[] : form, env)
+
+@special "compile-form" a e begin
+    _arity("compile-form", a, 1)
+    arg = a[1]
+    q = arg isa Expr && arg.head === :quote ? arg.args[1] :
+        _islist(arg) && _head(arg) === :quote && length(arg.args) == 2 ? arg.args[2] : missing
+    if q !== missing
+        Expr(:call, _R(@__MODULE__, :_compile_form_value), e, Ref{Any}(q))
+    else
+        Expr(:call, _R(@__MODULE__, :_compile_form_value), e, compile_form(arg, e))
+    end
+end

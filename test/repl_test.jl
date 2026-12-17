@@ -39,7 +39,7 @@ end
     # prompt
     out = IOBuffer()
     Lia.repl(IOBuffer("(+ 1\n2)\n"), out; env=new_env())
-    @test String(take!(out)) == "lia> " * "   ...> " * "3\nlia> \n"
+    @test String(take!(out)) == "λia> " * "   ...> " * "3\nλia> \n"
 end
 
 @testset "REPL: Tab LaTeX (latex_completions)" begin
@@ -86,6 +86,6 @@ end
         rc, _, err = cap(bad)
         @test rc == 1 && occursin("b.lisp:1:", err)
         # -i: executa o arquivo e abre o REPL (stdin vazio -> sai)
-        @test cap("-i", p)[1:2] == (0, "10\nlia> \n")
+        @test cap("-i", p)[1:2] == (0, "10\nλia> \n")
     end
 end

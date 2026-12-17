@@ -358,6 +358,9 @@ forms; what it returns is compiled in place of the call.
 - A local with the same name shadows the macro.
 - The macro body runs at definition time. Errors inside it only show up on
   expansion.
+- From the Lia REPL (or any Lisp code), `(compile-form '(+ 1 2))` returns the
+  `Expr` that `compile_form` produces for the form in the current environment,
+  without evaluating it; the REPL prints it as `:(1 + 2)` (see `repl.md`).
 - `macroexpand_form(form, env)` expands the top-level macro until it is no longer
   a macro call.
 - Calling a macro with the wrong number of arguments is a `CompileError`.

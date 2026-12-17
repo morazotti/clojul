@@ -68,11 +68,11 @@ and subdirectories work: `(load "lib/util")`. It returns `true`.
 ## REPL
 
 ```
-lia> (defun dobro (x) (* 2 x))
+λia> (defun dobro (x) (* 2 x))
 dobro
-lia> (dobro 21)
+λia> (dobro 21)
 42
-lia> (+ 1
+λia> (+ 1
    ...>    2)
 3
 ```
@@ -85,6 +85,26 @@ lia> (+ 1
 - **Line editing** (in a terminal, built in, no `rlwrap`): arrows, Home/End,
   Ctrl-A/E/K/U/W, up/down and Ctrl-R. Ctrl-C discards the line.
 - **Without a terminal** (pipe, tests): a simple line-by-line loop, no editing.
+
+### Seeing the compiled Julia code: `compile-form`
+
+`(compile-form form)` returns the Julia `Expr` that `form` compiles to, **without
+evaluating it**. It uses the session's environment, so functions and macros
+already defined are visible (a macro call shows up expanded).
+
+```
+λia> (compile-form '(+ 1 2))
+:(1 + 2)
+λia> (defmacro dobra (x) `(* 2 ,x))
+dobra
+λia> (compile-form '(dobra 4))
+:(2 * 4)
+```
+
+The argument is evaluated, so a variable holding a form works too:
+`(defvar f '(* 2 3))` then `(compile-form f)`. An invalid form is a
+`CompileError`, like any other. See `compiler.md` for the Julia API
+(`compile_form`).
 
 ### Unicode symbols with Tab
 
