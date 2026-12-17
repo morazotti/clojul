@@ -146,3 +146,51 @@ using Lia
         @test e isa CE && occursin("if", sprint(showerror, e))
     end
 end
+
+@testset "kwargs na chamada: bordas" begin
+    ev(s, env=Lia.new_env()) = Lia.eval_string(s, env)
+    env = Lia.new_env()
+    ev("(defun g (&key (a 1) (b 2)) (list a b))", env)
+    ev("(defun k (&key (my-opt 1)) my-opt)", env)
+    ev("(defun h (x &optional (y 0) &key (z 0)) (list x y z))", env)
+    ev("(defmacro m (&rest r) `(list ,@r))", env)
+
+    @testset "forma do sufixo" begin
+        @test ev("(sort #(3 1 2) :rev nil)") == [1, 2, 3]
+        @test ev("(sort #(3 1 2) :rev t :by -)") == [1, 2, 3]
+        @test ev("(sort '(3 1 2) :rev t)") == [3, 2, 1]
+        @test ev("(sort (list 3 1 2) < :rev t)") == Expr(:list, 3, 2, 1)
+        @test ev("(-> #(3 1 2) (sort :rev t))") == [3, 2, 1]
+        @test ev("(Base.sort #(3 1 2) :rev t)") == [3, 2, 1]
+        @test ev("(g :b (+ 1 2))", env) == Expr(:list, 1, 3)
+        @test ev("(h 1 :z 3)", env) == Expr(:list, 1, 0, 3)
+        @test ev("(h 1 2 :z 3)", env) == Expr(:list, 1, 2, 3)
+        @test ev("(k :my-opt 4)", env) == 4          # kebab-case vira snake_case
+    end
+
+    @testset "keyword sem par ou fora de posição fica posicional" begin
+        @test ev("(list :a :b)") == Expr(:list, :a, :b)
+        @test ev("(list 1 :a 2)") == Expr(:list, 1, :a, 2)
+        @test_throws MethodError ev("(g :b)", env)      # `:b` vira argumento posicional
+        @test_throws MethodError ev("(g :a 1 :b)", env)
+    end
+
+    @testset "macros recebem as keywords como dados" begin
+        @test ev("(m 1 :a 2)", env) == Expr(:list, 1, :a, 2)
+    end
+
+    @testset "kwarg desconhecido ou repetido" begin
+        @test_throws MethodError ev("(g :zz 1)", env)
+        @test_throws Exception ev("(sort #(3 1 2) :rev t :rev nil)")
+    end
+
+    @testset "aliases de sort" begin
+        @test ev("(stable-sort #(3 1 2) :rev t)") == [3, 2, 1]
+    end
+
+    @testset "funções do usuário com &rest" begin
+        ev("(defun rr (&rest r) r)", env)
+        # antes das kwargs `(rr 1 :a 2)` devolvia (:a 2); agora chama rr(1; a=2)
+        @test_broken ev("(rr 1 :a 2)", env) == Expr(:list, :a, 2)
+    end
+end
