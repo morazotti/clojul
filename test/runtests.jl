@@ -18,6 +18,7 @@ using Lia
     include("core_test.jl")
     include("core_edge_test.jl")
     include("core_inference_test.jl")
+    include("core_inference_edge_test.jl")
     include("broadcast_test.jl")
     include("broadcast_edge_test.jl")
     include("programs_test.jl")
