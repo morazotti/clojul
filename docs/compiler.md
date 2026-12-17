@@ -5,8 +5,8 @@ direto, sem árvore intermediária. A linguagem é Lisp-1 (funções e variávei
 no mesmo espaço de nomes, sem `funcall`) com escopo léxico, o do Julia.
 
 > Estado: na migração para Common Lisp só o reader, o modelo de dados e o
-> compilador estão ativos. Não há ainda biblioteca de funções (`list`, `mapcar`,
-> `mapv`...), loader nem REPL: os exemplos abaixo usam funções do Julia
+> compilador estão ativos. Não há ainda biblioteca de funções (`list`, `mapcar`...),
+> loader nem REPL: os exemplos abaixo usam funções do Julia
 > (`tuple`, `push!`, `+`...). Fora do escopo: escopo dinâmico, restarts, `values`.
 
 ```julia
@@ -108,6 +108,29 @@ atribui ao global:
 (bump) n         ;=> 2
 ```
 
+## Broadcasting
+
+`mapv` e `(map 'vector ...)` aplicam uma função elemento a elemento, com a
+sintaxe de ponto do Julia:
+
+```clojure
+(mapv + #(1 2 3) #(10 20 30))        ;=> [11, 22, 33]    (+).(a, b)
+(mapv sin x)                         ; sin.(x)
+(map 'vector f a b)                  ; f.(a, b), o mesmo que (mapv f a b)
+(mapv + #(1 2 3) 1)                  ;=> [2, 3, 4]       escalar se estende
+(mapv + #(1 2) (mapv * #(3 4) #(5 6)))   ;=> [16, 26]
+```
+
+- A função pode ser um operador, uma função do Julia, um local ou um `lambda`:
+  `(mapv (lambda (x) (* x x)) #(1 2 3))`. `=` e `/=` valem como `==` e `!=`.
+- Chamadas aninhadas fundem num só laço, como no Julia.
+- Funciona com matrizes: `(mapv + #2A((1 2) (3 4)) 1)` dá `[2 3; 4 5]`.
+- Tamanhos incompatíveis dão `DimensionMismatch`, do Julia.
+- Só escalares não dão erro: `(mapv + 1 2)` é `3`.
+- `(map f coll)`, sem `'vector`, continua sendo o `map` do Julia. Outro tipo de
+  resultado, como `(map 'list ...)`, é `CompileError`; também `(mapv f)` sem
+  coleção.
+
 ## Macros
 
 `defmacro` define uma função chamada na compilação com as formas **não
@@ -134,3 +157,4 @@ avaliadas**; o que ela devolve é compilado no lugar da chamada.
 - `(let ((t 1)) t)` ignora o binding de `t`: `t` é sempre `true`.
 - `(+)` sem argumentos falha: o Julia não tem `+()`.
 - `,@` aceita um valor que não é lista (`,@5` vira o elemento `5`).
+- `(map)` sem argumentos vaza o `MethodError` do Julia em vez de `CompileError`.
