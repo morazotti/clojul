@@ -123,6 +123,7 @@ Fica fora do MVP (hoje dá erro de símbolo não resolvido ou de compilação):
 ## Documentação
 
 - [docs/arquitetura.md](docs/arquitetura.md): o caminho reader → analyzer → emitter.
+- [docs/reader.md](docs/reader.md): reader e modelo de dados (Common Lisp).
 - [docs/repl.md](docs/repl.md): REPL e linha de comando.
 - [docs/macros.md](docs/macros.md): `defmacro`, `macroexpand` e syntax-quote.
 
