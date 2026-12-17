@@ -199,9 +199,17 @@ end
 # form if the condition holds, else DISCARD. The skipped form is still read (to find
 # where it ends), but never turned into code.
 function _read_conditional!(r::PosReader, positive::Bool, line, col)
-    expr = _read_form!(r, nothing, "feature expression after #$(positive ? '+' : '-')", line, col)
+    sign = positive ? '+' : '-'
+    function next_form(what)
+        x = _read_form!(r, nothing, what, line, col)
+        while x === DISCARD   # block comments between the parts
+            x = _read_form!(r, nothing, what, line, col)
+        end
+        x
+    end
+    expr = next_form("feature expression after #$sign")
     ok = _feature_true(expr, line, col) == positive
-    form = _read_form!(r, nothing, "form after #$(positive ? '+' : '-')", line, col)
+    form = next_form("form after #$sign")
     ok ? form : DISCARD
 end
 
