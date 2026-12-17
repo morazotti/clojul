@@ -30,7 +30,34 @@ end
 
 _fingerprint(path) = (s = read(path); string(hash(s), ":", length(s)))
 
-_is_load(f) = _islist(f) && length(f.args) == 2 && f.args[1] === :load && f.args[2] isa AbstractString
+# Código que reconstrói, em tempo de execução, o dado `v` de um literal citado
+# (as formas `Expr(:list, ...)` não sobrevivem a show/include). Como no
+# interpretador, onde o Julia entrega um literal citado `Expr(:list, ...)` como
+# `Vector{Any}`, a lista vira `Any[...]`.
+function _reify(v)
+    _islist(v) && return Expr(:ref, :Any, map(_reify, v.args)...)
+    v isa Expr && return Expr(:call, _R(Core, :Expr), QuoteNode(v.head), map(_reify, v.args)...)
+    v isa QuoteNode && return Expr(:call, _R(Core, :QuoteNode), _reify(v.value))
+    v isa Symbol && return QuoteNode(v)
+    v isa AbstractVector && return Expr(:vect, map(_reify, v)...)
+    v
+end
+
+# Troca, no Expr emitido, o que `show` não reproduz: literais citados com forma
+# dentro, o CEnv e o Module do env de trabalho (viram o do módulo carregado).
+function _portable(x, mod::Module)
+    x === mod && return :(@__MODULE__)
+    x isa CEnv && return Expr(:call, _R(@__MODULE__, :CEnv), :(@__MODULE__), Expr(:call, :(Dict{Symbol,Any})),
+                              Expr(:call, :(Set{Symbol})), Expr(:call, :(Set{Symbol})))
+    if x isa QuoteNode
+        v = x.value
+        return v isa Union{Expr,QuoteNode,AbstractVector} ? _reify(v) : x
+    end
+    x isa Expr || return x
+    Expr(x.head, map(a -> _portable(a, mod), x.args)...)
+end
+
+_is_load(f) =_islist(f) && length(f.args) == 2 && f.args[1] === :load && f.args[2] isa AbstractString
 
 # Onde vai o .jl de `real` (um .lisp): espelha o caminho relativo à entrada.
 function _out_path(ctx::AotCtx, real::String)
@@ -70,7 +97,7 @@ function _compile_file!(ctx::AotCtx, path::String, out::String)
                 else
                     ex = compile_form(f, ctx.env)
                     Base.invokelatest(Core.eval, ctx.env.mod, ex)
-                    push!(body, string(Base.remove_linenums!(ex)))
+                    push!(body, string(Base.remove_linenums!(_portable(ex, ctx.env.mod))))
                 end
             catch e
                 e isa InterruptException && rethrow()

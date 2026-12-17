@@ -94,7 +94,7 @@ end
         end
     end
 
-    @testset "BUG: lista/vetor citado no código sai como \$(QuoteNode(...))" begin
+    @testset "lista/vetor citado no código" begin
         mktempdir() do d
             _wr(d, "main.lisp", "(print '(1 2 3))\n(print (quote (a (b c))))\n")
             res = compile_lisp(joinpath(d, "main.lisp"); out=joinpath(d, "out", "main.jl"))
@@ -103,7 +103,7 @@ end
         end
     end
 
-    @testset "BUG: lista citada dentro de defun" begin
+    @testset "lista citada dentro de defun" begin
         mktempdir() do d
             _wr(d, "main.lisp", "(defun f () '(1 2))\n(print (f))\n")
             res = compile_lisp(joinpath(d, "main.lisp"); out=joinpath(d, "out", "main.jl"))
@@ -119,7 +119,7 @@ end
         end
     end
 
-    @testset "BUG: (load) fora do topo embute CEnv/Module no .jl (resolve em execução, pelo pwd)" begin
+    @testset "(load) fora do topo resolve em execução, pelo pwd" begin
         mktempdir() do d
             _wr(d, "u.lisp", "(defun g () 7)\n")
             _wr(d, "main.lisp", "(defun f () (load \"u\"))\n(f)\n(print (g))\n")

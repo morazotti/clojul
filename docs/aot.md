@@ -20,3 +20,12 @@ Sem `-o`, a saída fica ao lado da fonte (`main.jl`).
   o grafo é recompilado (as macros precisam do ambiente de trabalho), mas só
   se regrava o `.jl` cujo texto mudou.
 - Erros saem como `arquivo:linha: mensagem`; ciclos de `load` são detectados.
+
+## Limitações
+
+- Um `(load ...)` fora do topo roda em execução com um ambiente novo: não vê as
+  macros definidas nos arquivos compilados (elas só existem em tempo de
+  compilação) e resolve o caminho pelo diretório de trabalho.
+- Uma macro que embute no código um valor sem forma literal (função anônima,
+  por exemplo) não sobrevive: o `.jl` guarda texto, e esse valor não se
+  reconstrói. Use `lia arquivo.lisp` nesses casos.
