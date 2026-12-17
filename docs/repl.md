@@ -1,42 +1,41 @@
-# Loader, REPL e linha de comando
+# Loader, REPL and command line
 
-O executável `bin/lia` abre o REPL ou executa código Lisp. O código-fonte usa
-a extensão **`.lisp`**.
+The `bin/lia` executable opens the REPL or runs Lisp code. Source code uses the
+**`.lisp`** extension.
 
 ```
 bin/lia                    # REPL
-bin/lia arquivo.lisp [args...]   # executa o arquivo
-bin/lia -e '(+ 1 2)'       # avalia as formas e imprime cada resultado
-bin/lia -i arquivo.lisp    # executa o arquivo e entra no REPL
-bin/lia -h                 # ajuda
+bin/lia file.lisp [args...]   # runs the file
+bin/lia -e '(+ 1 2)'       # evaluates the forms and prints each result
+bin/lia -i file.lisp    # runs the file and enters the REPL
+bin/lia -h                 # help
 ```
 
-## Loader: uma forma de topo por vez
+## Loader: one top-level form at a time
 
-O loader lê, compila e avalia **uma forma de topo por vez**, nesta ordem. Isso é
-necessário por causa do *World Age* do Julia: um `defmacro` ou `defun` só existe
-para o código compilado depois de avaliado. Assim, num mesmo arquivo uma macro
-definida numa forma já pode ser usada na seguinte.
+The loader reads, compiles and evaluates **one top-level form at a time**, in
+that order. This is necessary because of Julia's *World Age*: a `defmacro` or
+`defun` only exists for code compiled after it has been evaluated. So, within a
+single file, a macro defined in one form can already be used in the next.
 
 ```julia
 using Lia
 
 env = new_env()
 load_string("(defmacro twice (x) `(progn ,x ,x)) (twice (println 1))", env)
-load_file("programa.lisp", env)    # true se rodou até o fim
-find_source("lib/util")            # "lib/util.lisp" ou nothing
+load_file("programa.lisp", env)    # true if it ran to the end
+find_source("lib/util")            # "lib/util.lisp" or nothing
 ```
 
-- `load_string(src, env)` avalia as formas de `src` e devolve o valor da última.
-  A leitura também é incremental: uma forma boa antes de um erro de leitura já foi
-  avaliada.
-- `load_file(path, env; err)` roda um arquivo; para na primeira falha, imprime a
-  posição em `err` e devolve `false`.
-- `find_source(base; dirs)` procura `base` (com ou sem `.lisp`) em `dirs`.
+- `load_string(src, env)` evaluates the forms in `src` and returns the value of
+  the last one. Reading is also incremental: a good form before a read error has
+  already been evaluated.
+- `load_file(path, env; err)` runs a file; it stops at the first failure, prints
+  the position to `err` and returns `false`.
+- `find_source(base; dirs)` looks for `base` (with or without `.lisp`) in `dirs`.
 
-Erros de leitura mostram `arquivo:linha:coluna`; erros de compilação e de
-execução mostram `arquivo:linha`, a linha onde a forma começa (sem contar
-comentários antes dela).
+Read errors show `file:line:column`; compile and runtime errors show
+`file:line`, the line where the form starts (not counting comments before it).
 
 ## REPL
 
@@ -50,55 +49,56 @@ lia> (+ 1
 3
 ```
 
-- **Entrada multi-linha**: se a forma está incompleta (parêntese, string ou `#|`
-  abertos), o REPL continua lendo com o prompt `   ...> `.
-- **Erros não encerram o REPL**: a mensagem é impressa e o prompt volta.
-- **Saída**: `:quit`, `:q`, `(exit)`, `(quit)` ou Ctrl-D.
-- **Histórico**: `~/.lia_history` (últimas 500 entradas).
-- **Edição de linha** (em terminal, embutida, sem `rlwrap`): setas, Home/End,
-  Ctrl-A/E/K/U/W, cima/baixo e Ctrl-R. Ctrl-C descarta a linha.
-- **Sem terminal** (pipe, testes): laço simples linha a linha, sem edição.
+- **Multi-line input**: if the form is incomplete (open parenthesis, string or
+  `#|`), the REPL keeps reading with the `   ...> ` prompt.
+- **Errors do not end the REPL**: the message is printed and the prompt returns.
+- **Exit**: `:quit`, `:q`, `(exit)`, `(quit)` or Ctrl-D.
+- **History**: `~/.lia_history` (last 500 entries).
+- **Line editing** (in a terminal, built in, no `rlwrap`): arrows, Home/End,
+  Ctrl-A/E/K/U/W, up/down and Ctrl-R. Ctrl-C discards the line.
+- **Without a terminal** (pipe, tests): a simple line-by-line loop, no editing.
 
-### Símbolos Unicode com Tab
+### Unicode symbols with Tab
 
-`\alpha` seguido de Tab vira `α`, como no REPL do Julia; vale o mesmo para
-qualquer nome de `REPL.REPLCompletions.latex_symbols` (`\beta`, `\sum`, `\pi`,
-`\le`, subscritos como `\_1`...) e para emoji (`\:smile:`). Com um prefixo
-ambíguo (`\alph`), Tab lista os nomes possíveis. O reader aceita Unicode em
-símbolos, então dá para escrever `(let ((α 2)) (* α 3))`.
+`\alpha` followed by Tab becomes `α`, as in Julia's REPL; the same goes for any
+name in `REPL.REPLCompletions.latex_symbols` (`\beta`, `\sum`, `\pi`, `\le`,
+subscripts such as `\_1`...) and for emoji (`\:smile:`). With an ambiguous
+prefix (`\alph`), Tab lists the possible names. The reader accepts Unicode in
+symbols, so you can write `(let ((α 2)) (* α 3))`.
 
-A função pura é `Lia.latex_completions(texto_antes_do_cursor)`, que devolve
-`(candidatos, token)`; o REPL a usa por um `CompletionProvider` do `LineEdit`.
-O Tab só completa `\nomes`; não completa símbolos Lisp.
+The pure function is `Lia.latex_completions(text_before_cursor)`, which returns
+`(candidates, token)`; the REPL uses it through a `LineEdit` `CompletionProvider`.
+Tab only completes `\names`; it does not complete Lisp symbols.
 
-### Resultados anteriores
+### Previous results
 
-| Var  | Valor                                  |
+| Var  | Value                                  |
 |------|----------------------------------------|
-| `*1` | resultado da última avaliação          |
-| `*2` | o anterior a `*1`                      |
-| `*3` | o anterior a `*2`                      |
-| `*e` | o último erro (a exceção Julia)        |
+| `*1` | result of the last evaluation         |
+| `*2` | the one before `*1`                    |
+| `*3` | the one before `*2`                    |
+| `*e` | the last error (the Julia exception)   |
 
-Uma avaliação com erro não altera `*1`; ela só atualiza `*e`. Estas variáveis,
-como tudo que o REPL define, vivem no módulo do ambiente global (`user_env()`).
+An evaluation that errors does not change `*1`; it only updates `*e`. These
+variables, like everything the REPL defines, live in the global environment's
+module (`user_env()`).
 
-## Executar arquivos
+## Running files
 
-`bin/lia arquivo.lisp` avalia as formas em ordem e para no primeiro erro, com
-código de saída 1. Os argumentos após o arquivo ficam em `*command-line-args*`
-(vetor de strings). `-i` executa o arquivo e deixa as definições disponíveis no
-REPL que abre em seguida.
+`bin/lia file.lisp` evaluates the forms in order and stops at the first error,
+with exit code 1. The arguments after the file are in `*command-line-args*`
+(a vector of strings). `-i` runs the file and leaves the definitions available in
+the REPL that opens next.
 
-## Códigos de saída
+## Exit codes
 
-| Código | Quando                                         |
+| Code   | When                                           |
 |--------|------------------------------------------------|
-| 0      | sucesso                                        |
-| 1      | erro ao executar arquivo ou ao avaliar `-e`    |
-| 2      | uso incorreto (opção desconhecida, `-e` sem expressão) |
+| 0      | success                                        |
+| 1      | error running a file or evaluating `-e`        |
+| 2      | incorrect usage (unknown option, `-e` without an expression) |
 
-## Limitações
+## Limitations
 
-- Erros de compilação e de execução não têm coluna, só a linha de início da forma.
-- Os erros do REPL saem em stdout.
+- Compile and runtime errors have no column, only the form's starting line.
+- REPL errors go to stdout.

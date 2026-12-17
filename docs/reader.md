@@ -1,89 +1,89 @@
-# Reader e modelo de dados
+# Reader and data model
 
-O reader lê texto Lisp (dialeto Common Lisp, Lisp-1) e devolve **formas**: valores
-e `Expr` do Julia comuns, sem tipos próprios de estrutura de dados. Não há listas,
-vetores ou mapas persistentes.
+The reader reads Lisp text (Common Lisp dialect, Lisp-1) and returns **forms**:
+ordinary Julia values and `Expr`s, with no data-structure types of its own.
+There are no persistent lists, vectors or maps.
 
 ```julia
 using Lia
 
-read_string("(+ 1 2)")     # a primeira forma do texto
-read_all("1 2 3")          # todas as formas, num vetor
-print_str(x)               # imprime uma forma no modelo de dados (relê igual)
+read_string("(+ 1 2)")     # the first form in the text
+read_all("1 2 3")          # all the forms, in a vector
+print_str(x)               # prints a form in the data model (reads back the same)
 ```
 
-`read_string` lê uma forma; `read_all` lê todas; `read_form` lê de um leitor com
-posição. Erros de leitura (`ReaderError`) trazem linha e coluna. Os leitores
-distinguem maiúsculas de minúsculas e aceitam Unicode em símbolos e strings.
+`read_string` reads one form; `read_all` reads all of them; `read_form` reads
+from a reader with a position. Read errors (`ReaderError`) carry line and
+column. Readers are case-sensitive and accept Unicode in symbols and strings.
 
-## O que cada sintaxe vira
+## What each syntax becomes
 
-| Texto | Resultado |
-|-------|-----------|
-| `foo`, `a-b!`, `α`, `+`, `.+` | `Symbol` (o nome é mantido, inclusive `-`) |
-| `:alpha` | `QuoteNode(:alpha)`; ao avaliar, o `Symbol` `:alpha` |
-| `Plot:plot` | `Expr(:., :Plot, QuoteNode(:plot))`; `A:B:c` aninha |
-| `x::T` | `(:: x T)`; `::T` vira `(:: T)`; `::` sozinho é um símbolo |
-| `(f a b)` | `Expr(:list, :f, :a, :b)`; `()` é `Expr(:list)` |
+| Text | Result |
+|------|--------|
+| `foo`, `a-b!`, `α`, `+`, `.+` | `Symbol` (the name is kept, including `-`) |
+| `:alpha` | `QuoteNode(:alpha)`; when evaluated, the `Symbol` `:alpha` |
+| `Plot:plot` | `Expr(:., :Plot, QuoteNode(:plot))`; `A:B:c` nests |
+| `x::T` | `(:: x T)`; `::T` becomes `(:: T)`; a lone `::` is a symbol |
+| `(f a b)` | `Expr(:list, :f, :a, :b)`; `()` is `Expr(:list)` |
 | `#(1 2 3)` | `Vector{Any}` |
-| `#2A((1 2) (3 4))` | `Array{Any,2}`, linha por linha; as linhas podem ser listas ou `#( )` |
-| `{:k 1 "a" 2}` | `Dict{Any,Any}`; as chaves são lidas como formas (`:k` vira `QuoteNode`) |
+| `#2A((1 2) (3 4))` | `Array{Any,2}`, row by row; rows can be lists or `#( )` |
+| `{:k 1 "a" 2}` | `Dict{Any,Any}`; keys are read as forms (`:k` becomes `QuoteNode`) |
 | `#c(1 2)` | `Complex` |
-| `#xFF`, `#b101`, `#o17` | inteiros em base 16, 2 e 8 |
+| `#xFF`, `#b101`, `#o17` | integers in base 16, 2 and 8 |
 | `#\a`, `#\Space` | `Char` |
-| `#'f` | `f` (Lisp-1: `#'f` é o mesmo que `f`) |
+| `#'f` | `f` (Lisp-1: `#'f` is the same as `f`) |
 | `nil`, `true`, `false` | `nothing`, `true`, `false` |
-| `"texto"` | `String` |
-| `@time`, `@inbounds` | símbolo comum; o reader não interpreta macros do Julia |
+| `"text"` | `String` |
+| `@time`, `@inbounds` | ordinary symbol; the reader does not interpret Julia macros |
 
-Não existem `[ ]`: use `#( )` para vetores; `[` e `]` dão `ReaderError`.
+There is no `[ ]`: use `#( )` for vectors; `[` and `]` give a `ReaderError`.
 
-### Quote e quasiquote
+### Quote and quasiquote
 
-| Texto | Forma |
-|-------|-------|
+| Text | Form |
+|------|------|
 | `'x` | `Expr(:quote, x)` |
 | `` `x `` | `Expr(:quasiquote, x)` |
 | `,x` | `Expr(:unquote, x)` |
 | `,@x` | `Expr(:unquote_splice, x)` |
 
-A vírgula **não** é espaço em branco.
+The comma is **not** whitespace.
 
-### Números
+### Numbers
 
-Inteiros viram `Int` (ou `BigInt` se não couberem); `1.5`, `.5`, `1e3` viram
-`Float64`; `1.5f0` vira `Float32`. Um valor fora do alcance (`1e400`) é um
-`ReaderError`. Um token que parece número mas não é (`1+`, `1e`) é lido como
-símbolo.
+Integers become `Int` (or `BigInt` if they do not fit); `1.5`, `.5`, `1e3` become
+`Float64`; `1.5f0` becomes `Float32`. An out-of-range value (`1e400`) is a
+`ReaderError`. A token that looks like a number but is not (`1+`, `1e`) is read
+as a symbol.
 
-### Caracteres
+### Characters
 
-`#\a` lê um caractere. Os nomes (sem distinguir maiúsculas) são `Space`,
-`Newline`, `Tab`, `Return`, `Page`, `Rubout` e `Nul`; `#\uXXXX` lê pelo código.
+`#\a` reads a character. The names (case-insensitive) are `Space`, `Newline`,
+`Tab`, `Return`, `Page`, `Rubout` and `Nul`; `#\uXXXX` reads by code point.
 
 ### Strings
 
-Escapes aceitos: `\n`, `\t`, `\r`, `\0`, `\"`, `\\` e `\uXXXX`.
+Accepted escapes: `\n`, `\t`, `\r`, `\0`, `\"`, `\\` and `\uXXXX`.
 
-### Comentários
+### Comments
 
-`;` vai até o fim da linha. `#| ... |#` é um comentário de bloco e pode ser
-aninhado.
+`;` runs to the end of the line. `#| ... |#` is a block comment and can be
+nested.
 
-### Não existe
+### What does not exist
 
-Dispatch `#` só os acima. `#{}`, `#_`, `#?`, `#(` como função anônima, `^`, o `@` de deref,
-`~` e `~@` do Clojure não existem; `#+`, `#-`, `#.` e `#p` ficam fora da v1. Todos
-dão `ReaderError`.
+Only the `#` dispatches above exist. Clojure's `#{}`, `#_`, `#?`, `#(` as an
+anonymous function, `^`, the `@` deref, `~` and `~@` do not exist; `#+`, `#-`,
+`#.` and `#p` are left out of v1. All of them give a `ReaderError`.
 
-## kebab-case e snake_case
+## kebab-case and snake_case
 
-O reader mantém `-` nos nomes (`meu-nome` é o símbolo `Symbol("meu-nome")`).
-Quem gera código Julia converte com `kebab_to_snake`, que troca `-` por `_` só
-entre caracteres alfanuméricos:
+The reader keeps `-` in names (`meu-nome` is the symbol `Symbol("meu-nome")`).
+Whoever generates Julia code converts with `kebab_to_snake`, which turns `-` into
+`_` only between alphanumeric characters:
 
 ```julia
 kebab_to_snake(Symbol("meu-nome"))   # :meu_nome
 ```
 
-Prefira kebab-case no Lisp e evite `snake_case`.
+Prefer kebab-case in Lisp and avoid `snake_case`.
