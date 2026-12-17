@@ -81,8 +81,64 @@ shared variable.
 - `&rest name` must be the last parameter, and there can be only one.
 - `&key` becomes a Julia keyword argument: on the Lisp side there is still no
   way to pass `:b 5`; calling from Julia, `g(b=5)`.
-- `(x::T)` declares a type: `(defun f ((:: x Int)) x)` (or `x::Int` already read by the reader).
+- `x::T` declares a parameter's type: `(defun f (x::Int) x)`. `T` can be any
+  [type specifier](#types).
 - A repeated parameter name or a misplaced `&rest` is a `CompileError`.
+
+### Types
+
+Types are written as in Common Lisp and translated to Julia types. They go in
+`x::T`, in `(the T form)` and in `(declare ...)`.
+
+```lisp
+(the fixnum x)                       ; x::Int
+(defun f (x::double-float) (* 2 x))  ; x::Float64
+(defun g (x y)
+  (declare (type double-float x y))  ; same as x::Float64, y::Float64
+  (+ x y))
+(let ((n 0) (v (make-vector 3)))
+  (declare (type fixnum n) (type (vector double-float) v))
+  ...)
+```
+
+`declare` goes at the start of the body of `defun`, `lambda`, `let` and `let*`,
+and types the parameters or the variables it names. `(type T x y)` and the short
+form `(T x y)` are both accepted. `ignore`, `ignorable`, `optimize`, `special`,
+`inline`, `notinline`, `ftype`, `dynamic-extent` and `declaration` are accepted
+and ignored. A `declare` anywhere else is a `CompileError`, as is a malformed one.
+`(the T form)` takes exactly two arguments.
+
+| CL | Julia |
+|----|-------|
+| `t` | `Any` |
+| `null` | `Nothing` |
+| `fixnum` | `Int` |
+| `integer`, `bignum` | `Integer`, `BigInt` |
+| `real`, `number`, `rational`, `ratio` | `Real`, `Number`, `Rational`, `Rational` |
+| `float` | `AbstractFloat` |
+| `double-float`, `long-float` | `Float64` |
+| `single-float`, `short-float` | `Float32` |
+| `string`, `character`, `symbol`, `keyword` | `String`, `Char`, `Symbol`, `Symbol` |
+| `boolean`, `function`, `hash-table` | `Bool`, `Function`, `Dict` |
+| `complex`, `unsigned-byte` | `Complex`, `UInt` |
+| `vector`, `array`, `simple-vector` | `Vector`, `Array`, `Vector{Any}` |
+| `(vector double-float)` | `Vector{Float64}` |
+| `(simple-array double-float (*))` | `Vector{Float64}` |
+| `(simple-array double-float (* *))` | `Matrix{Float64}` |
+| `(array T)` or `(array T 3)` | `Array{T}`, `Array{T,3}` |
+| `(complex double-float)` | `Complex{Float64}` |
+| `(or fixnum null)` | `Union{Int,Nothing}` |
+
+In `(array T dims)` and `(simple-array T dims)`, `dims` is a rank or a list of
+sizes (`(* *)` is rank 2); the size values are not checked.
+
+Julia types pass through: `Int`, `Vector`, `Mod:Type`, and `(Vector Float64)` for
+`Vector{Float64}`. An unknown specifier is not an error: Lia prints a warning
+and uses `Any`.
+
+`declare` types are Julia annotations: `x::T` on a parameter dispatches and
+checks, on a local it converts on assignment. A wrong type at call time is
+Julia's `MethodError`. `declaim` and `ftype` are not supported yet.
 
 ### setf
 
