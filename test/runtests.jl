@@ -19,6 +19,7 @@ using Lia
     include("declaim_edge_test.jl")
     include("defmethod_edge_test.jl")
     include("defmethod_test.jl")
+    include("defmethod_eql_edge_test.jl")
     include("core_test.jl")
     include("core_edge_test.jl")
     include("broadcast_test.jl")
