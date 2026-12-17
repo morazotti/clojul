@@ -186,8 +186,20 @@ dispatch is Julia's multiple dispatch, so several parameters can be specialized:
   per call; `1` and `1.0` are different values) and, on a miss, falls back to
   the general method (the same signature with `t` in place of the `eql`s), or
   `MethodError` if there is none. Limits: a general method specialized on
-  exactly the dispatcher's type (`(x symbol)` next to `(eql :a)`) is replaced
-  by the dispatcher; `eql` cannot be combined with `&optional`/`&key`/`&rest`.
+  exactly the dispatcher's type is replaced by the dispatcher: `(x symbol)`
+  next to `(eql :a)`, or `(x fixnum)` next to `(eql 5)` (then `(g 6)` is a
+  `MethodError`, not the `fixnum` method). Put the fallback on `t`.
+  `eql` cannot be combined with `&optional`/`&key`/`&rest` (`CompileError`).
+  Strings in `eql` compare by value.
+
+  ```lisp
+  (defmethod color ((x (eql :red))) "ff0000")
+  (defmethod color ((x (eql 1))) "one")
+  (defmethod color (x) "unknown")
+  (color :red)   ; "ff0000"
+  (color 1)      ; "one"
+  (color 1.0)    ; "unknown"
+  ```
 - Not supported: the `:before`/`:after`/`:around` qualifiers raise
   `CompileError`. `call-next-method` is not implemented:
   it compiles, then fails with `UndefVarError` when called. `defclass` does
