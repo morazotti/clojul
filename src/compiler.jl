@@ -16,6 +16,8 @@ Base.showerror(io::IO, e::CompileError) = print(io, "CompileError: ", e.msg)
 
 # nil e false são falsos; todo o resto é verdadeiro.
 truthy(x) = x !== nothing && x !== false
+# nil é a lista vazia em dolist e ,@
+_seq(x) = x === nothing ? () : x
 
 """
 Ambiente de compilação: módulo onde as definições são avaliadas, macros
@@ -217,6 +219,15 @@ function _lambda_list(ll, env)
             push!(mode === :opt ? params : kws, kw)
         end
     end
+    length(unique(names)) == length(names) ||
+        throw(CompileError("parâmetro repetido em $(print_str(ll))"))
+    nrest = count(p -> p === Symbol("&rest"), ll.args)
+    nrest <= 1 || throw(CompileError("&rest repetido em $(print_str(ll))"))
+    if nrest == 1
+        i = findfirst(p -> p === Symbol("&rest"), ll.args)
+        i == length(ll.args) - 1 ||
+            throw(CompileError("&rest deve ser seguido de exatamente um parâmetro, o último: $(print_str(ll))"))
+    end
     isempty(kws) || pushfirst!(params, Expr(:parameters, kws...))
     params, names
 end
@@ -415,7 +426,7 @@ end
     _islist(spec) && length(spec.args) in (2, 3) && spec.args[1] isa Symbol ||
         throw(CompileError("dolist: (var seq) esperado"))
     v = kebab_to_snake(spec.args[1])
-    Expr(:for, Expr(:(=), v, compile_form(spec.args[2], e)), _body_or_nil(a[2:end], _bind(e, [v])))
+    Expr(:for, Expr(:(=), v, Expr(:call, _R(@__MODULE__, :_seq), compile_form(spec.args[2], e))), _body_or_nil(a[2:end], _bind(e, [v])))
 end
 
 @special "apply" a e begin
@@ -475,7 +486,7 @@ end
 function _qq_items(items, depth, env)
     map(items) do it
         if it isa Expr && it.head === :unquote_splice && depth == 1
-            Expr(:..., compile_form(it.args[1], env))
+            Expr(:..., Expr(:call, _R(@__MODULE__, :_seq), compile_form(it.args[1], env)))
         else
             _qq(it, depth, env)
         end
