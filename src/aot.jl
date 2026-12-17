@@ -26,6 +26,8 @@ mutable struct AotCtx
     done::Dict{String,String}    # .lisp -> .jl, já compilados
     deps::Dict{String,Vector{String}}  # .lisp -> .lisp de que depende (transitivo, com ele mesmo)
     res::AotResult
+    inline::Bool                 # sem .jl: o corpo das dependências é copiado em vez de incluído
+    bodies::Dict{String,Vector{String}}  # .lisp -> formas emitidas (só no modo inline)
 end
 
 _fingerprint(path) = (s = read(path); string(hash(s), ":", length(s)))
@@ -92,9 +94,13 @@ function _compile_file!(ctx::AotCtx, path::String, out::String)
                     dep === nothing && throw(CompileError("load: arquivo não encontrado: $(f.args[2]) (procurado em $dir)"))
                     depout = _compile_file!(ctx, dep, _out_path(ctx, realpath(dep)))
                     append!(srcs, ctx.deps[realpath(dep)])
-                    rel = relpath(depout, dirname(out))
-                    push!(body, string(Expr(:call, _R(Base, :include), :(@__MODULE__),
-                                            Expr(:call, :joinpath, :(@__DIR__), rel))))
+                    if ctx.inline
+                        append!(body, ctx.bodies[realpath(dep)])
+                    else
+                        rel = relpath(depout, dirname(out))
+                        push!(body, string(Expr(:call, _R(Base, :include), :(@__MODULE__),
+                                                Expr(:call, :joinpath, :(@__DIR__), rel))))
+                    end
                 else
                     ex = compile_form(f, ctx.env)
                     Base.invokelatest(Core.eval, ctx.env.mod, ex)
@@ -111,6 +117,11 @@ function _compile_file!(ctx::AotCtx, path::String, out::String)
     end
     srcs = unique(srcs)
     ctx.deps[real] = srcs
+    if ctx.inline
+        ctx.bodies[real] = body
+        ctx.done[real] = out
+        return out
+    end
     outs = unique([ctx.done[s] for s in srcs if haskey(ctx.done, s) && s != real])
     io = IOBuffer()
     println(io, "# Gerado por `lia compile`; não edite.")
@@ -171,9 +182,32 @@ function compile_lisp(src::AbstractString; out::AbstractString=splitext(src)[1] 
     end
     real = realpath(src)
     ctx = AotCtx(new_env(), dirname(real), dirname(out), String[], Dict{String,String}(),
-                 Dict{String,Vector{String}}(), res)
+                 Dict{String,Vector{String}}(), res, false, Dict{String,Vector{String}}())
     _compile_file!(ctx, String(src), out)
     res
+end
+
+"""
+    compile_inline(src) -> (exprs, srcs)
+
+Como `compile_lisp`, mas sem gravar .jl (com `mod`, o ambiente de trabalho é
+esse módulo, que fica com as definições já avaliadas): devolve as formas emitidas de `src`
+(com as dos arquivos que ele carrega por `(load ...)` copiadas no lugar) e os
+.lisp de que dependem, na ordem de execução.
+"""
+function compile_inline(src::AbstractString, mod::Union{Module,Nothing}=nothing)
+    isfile(src) || throw(CompileError("compile: arquivo não encontrado: $src"))
+    real = realpath(src)
+    res = AotResult("", String[], String[])
+    ctx = AotCtx(mod === nothing ? new_env() : new_env(mod), dirname(real), dirname(real), String[], Dict{String,String}(),
+                 Dict{String,Vector{String}}(), res, true, Dict{String,Vector{String}}())
+    _compile_file!(ctx, String(src), real)
+    exprs = Any[]
+    for b in ctx.bodies[real]
+        p = Meta.parseall(b)
+        append!(exprs, a for a in p.args if !(a isa LineNumberNode))
+    end
+    exprs, ctx.deps[real]
 end
 
 "`lia compile SRC [-o OUT.jl]`; devolve o código de saída."
