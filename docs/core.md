@@ -50,6 +50,17 @@ Convenções:
 - `format` entende `~a ~s ~d ~f ~% ~~`; destino `t` imprime, `nil` devolve a string.
 - `list` constrói uma forma (para macros). Para dados, use `vector` ou `#(...)`.
 
+## Casos que surpreendem
+
+- `(reduce + nil)` é erro (`MethodError`): sem valor inicial, a sequência vazia
+  chama `(+)`. Passe `:initial-value`.
+- `(linspace 0 1 1)` lança o `ArgumentError` do Julia (os extremos diferem): com
+  um só ponto, use `n >= 2`.
+- `remove-duplicates` compara com `isequal` do Julia, não com `eql`. Um literal
+  `#(1 1.0)` já é um vetor `Float64`, e o resultado é `[1.0]`.
+- Índices fora dos limites (`elt`, `aref`, `subseq`) lançam o erro do Julia.
+- `mapcar`, `some` e `every` com sequências de tamanhos diferentes param na menor.
+
 ## Limitação
 
 O core é um módulo único compartilhado. `(defun first (x) ...)` com a mesma

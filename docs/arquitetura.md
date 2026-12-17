@@ -73,7 +73,7 @@ elemento por forma lida).
 | Arquivo | Papel |
 |---------|-------|
 | `src/data.jl` | estruturas de dados persistentes e `print_str` |
-| `src/core.jl` | funções nativas de `clojure.core` (`first`, `conj`, `assoc`...) |
+| `src/core.jl` | o core científico (módulo `Prelude`): funções sobre `Vector`/`Matrix`/`Dict`, veja [core.md](core.md) |
 | `src/fastpaths.jl` | `range`, `map`, `filter`, `reduce`, `into`, `count` nativos e tipo-estáveis |
 | `src/core.cljl` | o resto de `clojure.core`, em Clojure (`defn`, `when`, `cond`, `->`...) |
 | `src/repl.jl` | REPL, `run_file` e `main` (usado por `bin/clojul`) |
