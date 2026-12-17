@@ -70,3 +70,15 @@ another arity only adds a method.
 ## Broadcasting
 
 `mapv` and `map` with `'vector` (issue `oou.3`) are outside the core.
+
+## Type stability
+
+Com vetores de eltype concreto, as funções de sequência e aritmética do Prelude
+têm retorno inferido concreto (`mapcar`, `mapcan`, `filter`, `reduce`, `aref`,
+`elt`, `subseq`, `rest`, `reverse`, `append`, `sort`, `mean`...), verificado com
+`@inferred` em `test/core_inference_test.jl`. Funções que podem devolver nil
+(`first`, `last`, `find`, `position`, `member`) inferem `Union{Nothing,T}`, que o
+Julia especializa sem custo. `(reduce f seq :initial-value v)` e
+`:from-end` com um só par palavra-chave também são estáveis. Benchmark:
+`julia --project=. bench/prelude_bench.jl` (Vector{Float64} vs Vector{Any}, 100 mil
+elementos: de 2× a ~270× mais rápido).
