@@ -76,7 +76,8 @@ elemento por forma lida).
 | `src/core.jl` | funções nativas de `clojure.core` (`first`, `conj`, `assoc`...) |
 | `src/fastpaths.jl` | `range`, `map`, `filter`, `reduce`, `into`, `count` nativos e tipo-estáveis |
 | `src/core.cljl` | o resto de `clojure.core`, em Clojure (`defn`, `when`, `cond`, `->`...) |
-| `src/repl.jl` | REPL, `run_file` e `main` (usado por `bin/clojul`) |
+| `src/loader.jl` | `load_file`, `load_string` (uma forma de topo por vez), `find_source` (`.lisp`) |
+| `src/repl.jl` | REPL (Tab LaTeX), `main` (usado por `bin/clojul`) |
 
 **Estruturas de dados.** Imutáveis por cópia na escrita: cada operação devolve
 uma coleção nova. O acesso passa por funções (`conj`, `assoc`, `get`...), então a

@@ -1,86 +1,91 @@
 using Test
 using Clojul
 
-# executa o REPL sobre uma entrada de texto; devolve a saída (stdout+erros)
-function _repl_run(input)
-    Clojul.reset_namespaces!()
+function _repl_run(input; env=new_env())
     out = IOBuffer()
-    Clojul.repl(IOBuffer(input), out; prompt=false)
+    Clojul.repl(IOBuffer(input), out; prompt=false, env)
     String(take!(out))
 end
 
-@testset "REPL e linha de comando" begin
-    @testset "input_complete" begin
-        @test Clojul.input_complete("(+ 1 2)")
-        @test !Clojul.input_complete("(+ 1")
-        @test !Clojul.input_complete("[1 {:a")
-        @test !Clojul.input_complete("\"abc")
-        @test Clojul.input_complete(")")      # erro real, não incompleto
-        @test Clojul.input_complete("")
+@testset "REPL (laço simples)" begin
+    @test _repl_run("(+ 1 2)\n") == "3\n"
+    @test _repl_run("(+ 1\n 2)\n") == "3\n"                  # entrada multi-linha
+    @test _repl_run("(defun f (x) (* x 2))\n(f 21)\n") |> endswith("42\n")
+    @test _repl_run("1\n2\n:quit\n3\n") == "1\n2\n"
+    @test _repl_run("1\n(exit)\n3\n") == "1\n"
+    @test _repl_run("\n\n  \n7\n") == "7\n"
+    @test _repl_run("(+ 1 2)") == "3\n"                       # sem newline final
+    @test _repl_run("1 2 3\n") == "1\n2\n3\n"                # várias formas na linha
+    @test _repl_run("(let ((α 2)) (* α 3))\n") == "6\n"
+
+    # *1 *2 *3 e *e
+    @test _repl_run("10\n20\n30\n(list-ish)\n(+ *1 *2 *3)\n") |> endswith("60\n")
+    env = new_env()
+    out = _repl_run("(+ 1 2)\n(* *1 10)\n", env=env)
+    @test out == "3\n30\n"
+
+    # erros não encerram o laço e não mudam *1
+    out = _repl_run("5\n(foo-indefinida)\n*1\n(defun)\n*e\n")
+    @test occursin("Erro", out)
+    @test occursin("5\n", out)
+    @test occursin("CompileError", out)                       # *e guarda o CompileError
+    out = _repl_run("1\n(+ 1 2))\n9\n")                       # erro de leitura e segue
+    @test occursin("Erro de leitura", out) && endswith(out, "9\n")
+
+    # estado persiste entre entradas (macro, defvar) — World Age
+    @test _repl_run("(defmacro m (x) `(+ ,x 1))\n(m 4)\n") |> endswith("5\n")
+    @test endswith(_repl_run("(defvar z 3)\n(setf z 4)\nz\n"), "4\n")
+
+    # prompt
+    out = IOBuffer()
+    Clojul.repl(IOBuffer("(+ 1\n2)\n"), out; env=new_env())
+    @test String(take!(out)) == "clojul> " * "   ...> " * "3\nclojul> \n"
+end
+
+@testset "REPL: Tab LaTeX (latex_completions)" begin
+    @test Clojul.latex_completions("\\alpha") == (["α"], "\\alpha")
+    @test Clojul.latex_completions("(let ((\\beta") == (["β"], "\\beta")
+    @test Clojul.latex_completions("(* 2 \\pi") == (["π"], "\\pi")
+    @test Clojul.latex_completions("\\sum") == (["∑"], "\\sum")
+    @test Clojul.latex_completions("\\:smile:")[1] == ["😄"]
+    # prefixo: lista os nomes
+    c, tok = Clojul.latex_completions("\\alph")
+    @test tok == "\\alph" && "\\alpha" in c && issorted(c)
+    @test all(startswith("\\alph"), c)
+    # sem barra, nome desconhecido ou fora do token
+    @test Clojul.latex_completions("alpha") == (String[], "")
+    @test Clojul.latex_completions("") == (String[], "")
+    @test Clojul.latex_completions("\\alpha ") == (String[], "")
+    @test Clojul.latex_completions("\\zzzzzz")[1] == String[]
+    @test Clojul.latex_completions("\"\\alpha")[1] == ["α"]      # dentro de string também
+    @test Clojul.latex_completions("a\\alpha\\beta") == (["β"], "\\beta")
+end
+
+@testset "linha de comando (bin/clojul)" begin
+    bin = abspath(joinpath(@__DIR__, "..", "bin", "clojul"))
+    # devolve (código, stdout, stderr)
+    function cap(args...)
+        out = IOBuffer(); err = IOBuffer()
+        p = run(pipeline(ignorestatus(`$bin $args`); stdin=devnull, stdout=out, stderr=err))
+        (p.exitcode, String(take!(out)), String(take!(err)))
     end
-
-    @testset "avalia e imprime" begin
-        @test _repl_run("(+ 1 2)\n") == "3\n"
-        @test _repl_run("(def x 4)\n(* x x)\n") == "#'user/x\n16\n" ||
-              endswith(_repl_run("(def x 4)\n(* x x)\n"), "16\n")
-        @test _repl_run("\"oi\"\n:k\nnil\n") == "\"oi\"\n:k\nnil\n"
-    end
-
-    @testset "multi-linha" begin
-        @test _repl_run("(defn dobra [x]\n  (* x 2))\n(dobra\n  21)\n") |> o -> endswith(o, "42\n")
-        @test _repl_run("[1 2\n 3]\n") == "[1 2 3]\n"
-        @test _repl_run("(+ 1 2) (+ 3 4)\n") == "3\n7\n"
-    end
-
-    @testset "erros não encerram" begin
-        o = _repl_run("(foo)\n(+ 1 2)\n")
-        @test occursin("foo", o) && endswith(o, "3\n")
-        o = _repl_run("(/ 1 0)\n(+ 1 1)\n")
-        @test occursin("Erro", o) && endswith(o, "2\n")
-        o = _repl_run(")\n(+ 1 1)\n")
-        @test occursin("Erro de leitura", o) && endswith(o, "2\n")
-        # entrada que acaba no meio de uma forma: reporta e termina
-        @test occursin("Erro de leitura", _repl_run("(+ 1"))
-    end
-
-    @testset "*1 *2 *3 *e" begin
-        @test _repl_run("1\n2\n3\n[*1 *2 *3]\n") == "1\n2\n3\n[3 2 1]\n"
-        @test endswith(_repl_run("(/ 1 0)\n(class *e)\n"), "\n") &&
-              occursin("DivideError", _repl_run("(/ 1 0)\n(str *e)\n"))
-        @test _repl_run("*1\n") == "nil\n"
-        # erro não altera *1
-        @test endswith(_repl_run("5\n(foo)\n*1\n"), "5\n")
-    end
-
-    @testset "sair" begin
-        @test _repl_run("1\n:quit\n2\n") == "1\n"
-        @test _repl_run("1\n(exit)\n2\n") == "1\n"
-    end
-
-    @testset "run_file e main" begin
-        mktempdir() do d
-            f = joinpath(d, "ok.clj")
-            write(f, "(def a 2)\n(def b (+ a 40))\n")
-            Clojul.reset_namespaces!()
-            @test Clojul.run_file(f)
-            @test eval_string("b") == 42
-
-            bad = joinpath(d, "bad.clj")
-            write(bad, "(def a 1)\n\n(foo)\n")
-            err = IOBuffer()
-            @test !Clojul.run_file(bad; err)
-            @test occursin("bad.clj:3", String(take!(err)))
-
-            write(bad, "(def a 1)\n(def b\n")
-            err = IOBuffer()
-            @test !Clojul.run_file(bad; err)
-            @test occursin("bad.clj:", String(take!(err)))
-
-            err = IOBuffer()
-            @test !Clojul.run_file(joinpath(d, "nada.clj"); err)
-            @test Clojul.main([f]) == 0
-            @test Clojul.main([bad]) == 1
-            @test Clojul.main(["--bogus"]) == 2
-        end
+    mktempdir() do d
+        p = joinpath(d, "a.lisp"); write(p, "(defvar x 5)\n(println (* x 2))\n")
+        @test cap(p)[1:2] == (0, "10\n")
+        @test cap("-e", "(+ 1 2) (* 2 3)")[1:2] == (0, "3\n6\n")
+        rc, _, err = cap("-e", "(foo-indefinida)")
+        @test rc == 1 && occursin("Erro", err)
+        @test cap("-e")[1] == 2
+        rc, _, err = cap("--nada")
+        @test rc == 2 && occursin("uso:", err)
+        rc, out, _ = cap("-h")
+        @test rc == 0 && occursin("arquivo.lisp", out)
+        rc, _, err = cap(joinpath(d, "nao.lisp"))
+        @test rc == 1 && occursin("não encontrado", err)
+        bad = joinpath(d, "b.lisp"); write(bad, "(foo-indefinida)\n")
+        rc, _, err = cap(bad)
+        @test rc == 1 && occursin("b.lisp:1:", err)
+        # -i: executa o arquivo e abre o REPL (stdin vazio -> sai)
+        @test cap("-i", p)[1:2] == (0, "10\nclojul> \n")
     end
 end

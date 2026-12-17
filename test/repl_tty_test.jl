@@ -28,7 +28,7 @@ join_json(keys) = "[" * join(_json_str.(keys), ",") * "]"
 
 # resultados impressos pelo REPL: linhas que não são prompt
 _results(out) = [strip(l) for l in split(replace(out, "\r" => ""), "\n")
-                 if !isempty(strip(l)) && !occursin("=> ", l) && !occursin("<<EXIT", l)]
+                 if !isempty(strip(l)) && !occursin("clojul> ", l) && !occursin("<<EXIT", l)]
 
 @testset "REPL em TTY (REPL.LineEdit)" begin
     if _PYTHON === nothing
@@ -36,7 +36,7 @@ _results(out) = [strip(l) for l in split(replace(out, "\r" => ""), "\n")
     else
         @testset "avalia e sai com Ctrl-D (código 0)" begin
             out, code, _ = _tty_run(["(+ 1 2)\r", _CD])
-            @test occursin("user=> ", out)
+            @test occursin("clojul> ", out)
             @test "3" in _results(out)
             @test code == 0
         end
@@ -98,6 +98,14 @@ _results(out) = [strip(l) for l in split(replace(out, "\r" => ""), "\n")
             out, code, _ = _tty_run(["(+ 9 9", "\x03", "(+ 1 2)\r", _CD])
             @test "3" in _results(out)
             @test code == 0
+        end
+
+        @testset "Tab completa \\alpha em α" begin
+            out, code, _ = _tty_run(["(let ((\\alpha\t 2)) (* \\alpha\t 3))\r", _CD])
+            @test "6" in _results(out)
+            @test code == 0
+            out, _, _ = _tty_run(["(let ((\\beta\t 5)) (+ \\beta\t 1))\r", _CD])
+            @test "6" in _results(out)
         end
     end
 end
