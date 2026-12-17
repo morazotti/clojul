@@ -31,7 +31,8 @@ using Lia
         @test ev("(coerce 3 'double-float)") === 3.0
         @test ev("(coerce 3 'float)") === 3.0
         @test_throws ArgumentError ev("(coerce 3 'nao-existe)")
-        @test ev("(coerce #(1 2) '(array single-float (* *)))") isa Vector{Float32}
+        @test ev("(coerce #(1 2) '(array single-float (*)))") isa Vector{Float32}
+        @test_throws ArgumentError ev("(coerce #(1 2) '(array single-float (* *)))")
     end
 
     @testset "uso e round-trip" begin

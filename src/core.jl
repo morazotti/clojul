@@ -86,7 +86,7 @@ function _common_type(xs)
     T = Union{}
     for e in xs
         T = T === Union{} ? typeof(e) :
-            (T <: Number && e isa Number) ? promote_type(T, typeof(e)) : typejoin(T, typeof(e))
+            (T <: Number && T !== Bool && e isa Number && !(e isa Bool)) ? promote_type(T, typeof(e)) : typejoin(T, typeof(e))
     end
     T === Union{} ? Any : T
 end
@@ -138,9 +138,16 @@ _spec(x) = x
 function coerce(x, type)
     type isa Symbol && return _coerce_symbol(x, type)
     type = _spec(type)
-    T = Core.eval(Main, _parent.julia_type(type))
+    ex = Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+        _parent.julia_type(type)
+    end
+    ex === :Any && throw(ArgumentError("coerce: especificador de tipo desconhecido " * _print_str(type)))
+    T = Core.eval(Main, ex)
     T isa Type || throw(ArgumentError("coerce: tipo inválido " * _print_str(type)))
-    T <: AbstractArray ? convert(T, collect(_items(x))) : convert(T, x)
+    T <: AbstractArray || return convert(T, x)
+    x isa AbstractArray && ndims(x) == ndims(T) && return convert(T, x)
+    ndims(T) == 1 || throw(ArgumentError("coerce: não converto " * _print_str(x) * " em " * string(T)))
+    convert(T, collect(_items(x)))
 end
 
 function _coerce_symbol(x, type::Symbol)
