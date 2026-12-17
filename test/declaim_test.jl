@@ -3,7 +3,7 @@ using Lia
 @testset "declaim" begin
     cmp(src, env=Lia.new_env()) = Lia.compile_form(read_string(src), env)
 
-    @testset "declare fixnum vira ::Int" begin
+    @testset "declare fixnum becomes ::Int" begin
         @test cmp("(defun f (x) (declare (fixnum x)) x)") == cmp("(defun f (x::fixnum) x)")
         env = Lia.new_env()
         Lia.eval_string("(defun f (x) (declare (fixnum x)) (* 2 x))", env)
@@ -12,13 +12,13 @@ using Lia
         @test_throws MethodError Lia.eval_string("(f 1.5)", env)
     end
 
-    @testset "sem declarações nada muda" begin
+    @testset "without declarations nothing changes" begin
         @test cmp("(defun f (x) (* 2 x))").args[1] == :(f(x))
         env = Lia.new_env()
         @test Lia.eval_string("(declaim (inline f)) (defun f (x) x) (f \"s\")", env) == "s"
     end
 
-    @testset "ftype tipa parâmetros e retorno" begin
+    @testset "ftype types parameters and return" begin
         env = Lia.new_env()
         Lia.eval_string("(declaim (ftype (function (fixnum) double-float) f))", env)
         ex = cmp("(defun f (n) (* 1.5 n))", env)
@@ -27,32 +27,32 @@ using Lia
         Lia.eval_string("(defun f (n) (* 1.5 n))", env)
         @test Lia.eval_string("(f 2)", env) === 3.0
         @test_throws MethodError Lia.eval_string("(f \"a\")", env)
-        Lia.eval_string("(defun g (n) n)", env)   # sem ftype: livre
+        Lia.eval_string("(defun g (n) n)", env)   # without ftype: free
         @test Lia.eval_string("(g \"a\")", env) == "a"
     end
 
-    @testset "retorno errado dá TypeError" begin
+    @testset "wrong return gives TypeError" begin
         env = Lia.new_env()
         Lia.eval_string("(declaim (ftype (function (t) fixnum) h)) (defun h (x) x)", env)
         @test Lia.eval_string("(h 3)", env) == 3
         @test_throws TypeError Lia.eval_string("(h \"a\")", env)
     end
 
-    @testset "declare vence o ftype" begin
+    @testset "declare wins over ftype" begin
         env = Lia.new_env()
         Lia.eval_string("(declaim (ftype (function (fixnum) t) k)) (defun k (x) (declare (double-float x)) x)", env)
         @test Lia.eval_string("(k 1.5)", env) == 1.5
         @test_throws MethodError Lia.eval_string("(k 1)", env)
     end
 
-    @testset "ftype com &optional e retorno *" begin
+    @testset "ftype with &optional and return *" begin
         env = Lia.new_env()
         Lia.eval_string("(declaim (ftype (function (fixnum &optional t) *) m)) (defun m (a &optional (b 1)) (+ a b))", env)
         @test Lia.eval_string("(m 1)", env) == 2
         @test_throws MethodError Lia.eval_string("(m \"a\")", env)
     end
 
-    @testset "safety 0 desliga as asserções" begin
+    @testset "safety 0 turns off assertions" begin
         env = Lia.new_env()
         Lia.eval_string("(declaim (optimize (safety 0)) (ftype (function (t) fixnum) h))", env)
         ex = cmp("(defun h (x) x)", env)
@@ -64,7 +64,7 @@ using Lia
         @test cmp("(the fixnum x)", env) == :(x::Int)
     end
 
-    @testset "erros" begin
+    @testset "errors" begin
         @test_throws Lia.CompileError cmp("(declaim 3)")
         @test_throws Lia.CompileError cmp("(declaim (ftype))")
         @test_throws Lia.CompileError cmp("(declaim (ftype fixnum f))")

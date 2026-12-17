@@ -1,17 +1,17 @@
-# AOT: `lia compile SRC [-o OUT.jl]` gera um módulo .jl por arquivo .lisp.
+# AOT: `lia compile SRC [-o OUT.jl]` generates one .jl module per .lisp file.
 #
-# Cada forma de topo é compilada em ordem e avaliada também num env de trabalho
-# (as formas seguintes dependem de defmacro/defun; World Age). A saída contém só
-# os Expr já emitidos: sem reader nem compilador em tempo de execução, e o core
-# entra por `import_core!`. `(load "arq")` de topo vira `include` do .jl de `arq`,
-# compilado antes (ordem de dependência); um `(load ...)` fora do topo continua
-# sendo resolvido em tempo de execução (`include_lisp`).
+# Each top-level form is compiled in order and also evaluated in a working env
+# (later forms depend on defmacro/defun; World Age). The output contains only
+# the already-emitted Expr: no reader or compiler at run time, and the core
+# comes in via `import_core!`. A top-level `(load "file")` becomes an `include` of the .jl of `file`,
+# compiled beforehand (dependency order); a `(load ...)` outside the top level is still
+# resolved at run time (`include_lisp`).
 #
-# Invalidação: o cabeçalho de cada .jl guarda o hash dos .lisp de que depende; se
-# nada mudou, nada é lido nem compilado. Senão o grafo é recompilado (o env de
-# trabalho precisa das macros) e só se regrava o .jl cujo texto mudou.
+# Invalidation: the header of each .jl stores the hash of the .lisp files it depends on; if
+# nothing changed, nothing is read or compiled. Otherwise the graph is recompiled (the working
+# env needs the macros) and only the .jl whose text changed is rewritten.
 
-"Resultado de `compile_lisp`: o .jl de entrada e quais .jl foram gravados ou mantidos."
+"Result of `compile_lisp`: the entry .jl and which .jl files were written or kept."
 struct AotResult
     out::String
     written::Vector{String}
@@ -20,22 +20,22 @@ end
 
 mutable struct AotCtx
     env::CEnv
-    root::String                 # diretório do .lisp de entrada
-    outdir::String               # diretório do .jl de entrada
-    stack::Vector{String}        # .lisp em compilação (ciclo)
-    done::Dict{String,String}    # .lisp -> .jl, já compilados
-    deps::Dict{String,Vector{String}}  # .lisp -> .lisp de que depende (transitivo, com ele mesmo)
+    root::String                 # directory of the entry .lisp
+    outdir::String               # directory of the entry .jl
+    stack::Vector{String}        # .lisp files being compiled (cycle)
+    done::Dict{String,String}    # .lisp -> .jl, already compiled
+    deps::Dict{String,Vector{String}}  # .lisp -> .lisp files it depends on (transitive, including itself)
     res::AotResult
-    inline::Bool                 # sem .jl: o corpo das dependências é copiado em vez de incluído
-    bodies::Dict{String,Vector{String}}  # .lisp -> formas emitidas (só no modo inline)
+    inline::Bool                 # no .jl: the dependencies' body is copied instead of included
+    bodies::Dict{String,Vector{String}}  # .lisp -> emitted forms (inline mode only)
 end
 
 _fingerprint(path) = (s = read(path); string(hash(s), ":", length(s)))
 
-# Código que reconstrói, em tempo de execução, o dado `v` de um literal citado
-# (as formas `Expr(:list, ...)` não sobrevivem a show/include). Como no
-# interpretador, onde o Julia entrega um literal citado `Expr(:list, ...)` como
-# `Vector{Any}`, a lista vira `Any[...]`.
+# Code that rebuilds, at run time, the datum `v` of a quoted literal
+# (`Expr(:list, ...)` forms do not survive show/include). As in the
+# interpreter, where Julia delivers a quoted literal `Expr(:list, ...)` as a
+# `Vector{Any}`, the list becomes `Any[...]`.
 function _reify(v)
     _islist(v) && return Expr(:ref, :Any, map(_reify, v.args)...)
     v isa Expr && return Expr(:call, _R(Core, :Expr), QuoteNode(v.head), map(_reify, v.args)...)
@@ -45,8 +45,8 @@ function _reify(v)
     v
 end
 
-# Troca, no Expr emitido, o que `show` não reproduz: literais citados com forma
-# dentro, o CEnv e o Module do env de trabalho (viram o do módulo carregado).
+# Replaces, in the emitted Expr, what `show` does not reproduce: quoted literals containing a
+# form, the CEnv and the Module of the working env (they become those of the loaded module).
 function _portable(x, mod::Module)
     x === mod && return :(@__MODULE__)
     x isa CEnv && return Expr(:call, _R(@__MODULE__, :CEnv), :(@__MODULE__), Expr(:call, :(Dict{Symbol,Any})),
@@ -62,10 +62,10 @@ end
 
 _is_load(f) =_islist(f) && length(f.args) == 2 && f.args[1] === :load && f.args[2] isa AbstractString
 
-# Onde vai o .jl de `real` (um .lisp): espelha o caminho relativo à entrada.
+# Where the .jl of `real` (a .lisp) goes: mirrors the path relative to the entry file.
 function _out_path(ctx::AotCtx, real::String)
     rel = relpath(real, ctx.root)
-    startswith(rel, "..") && throw(CompileError("compile: $real está fora de $(ctx.root); só se compila o que fica sob o diretório do arquivo de entrada"))
+    startswith(rel, "..") && throw(CompileError("compile: $real is outside $(ctx.root); only what lies under the entry file's directory can be compiled"))
     joinpath(ctx.outdir, splitext(rel)[1] * ".jl")
 end
 
@@ -74,7 +74,7 @@ function _compile_file!(ctx::AotCtx, path::String, out::String)
     haskey(ctx.done, real) && return ctx.done[real]
     if real in ctx.stack
         chain = join([basename(p) for p in ctx.stack[findfirst(==(real), ctx.stack):end]], " -> ")
-        throw(CompileError("load: ciclo de inclusão: $chain -> $(basename(real))"))
+        throw(CompileError("load: include cycle: $chain -> $(basename(real))"))
     end
     push!(ctx.stack, real)
     srcs = String[real]
@@ -91,7 +91,7 @@ function _compile_file!(ctx::AotCtx, path::String, out::String)
                 if _is_load(f)
                     dir = dirname(real)
                     dep = find_source(f.args[2]; dirs=[dir])
-                    dep === nothing && throw(CompileError("load: arquivo não encontrado: $(f.args[2]) (procurado em $dir)"))
+                    dep === nothing && throw(CompileError("load: file not found: $(f.args[2]) (searched in $dir)"))
                     depout = _compile_file!(ctx, dep, _out_path(ctx, realpath(dep)))
                     append!(srcs, ctx.deps[realpath(dep)])
                     if ctx.inline
@@ -124,7 +124,7 @@ function _compile_file!(ctx::AotCtx, path::String, out::String)
     end
     outs = unique([ctx.done[s] for s in srcs if haskey(ctx.done, s) && s != real])
     io = IOBuffer()
-    println(io, "# Gerado por `lia compile`; não edite.")
+    println(io, "# Generated by `lia compile`; do not edit.")
     for s in srcs
         println(io, "# lia-src ", _fingerprint(s), " ", s)
     end
@@ -148,7 +148,7 @@ function _compile_file!(ctx::AotCtx, path::String, out::String)
     out
 end
 
-# O .jl de entrada está em dia? (cabeçalho: hash dos .lisp e existência dos .jl de que depende)
+# Is the entry .jl up to date? (header: hash of the .lisp files and existence of the .jl files it depends on)
 function _up_to_date(out::AbstractString)
     isfile(out) || return false
     nsrc = 0
@@ -166,14 +166,14 @@ function _up_to_date(out::AbstractString)
 end
 
 """
-    compile_lisp(src; out=<src com .jl>) -> AotResult
+    compile_lisp(src; out=<src with .jl>) -> AotResult
 
-Compila `src` e os arquivos que ele carrega por `(load ...)` para módulos .jl
-(um por .lisp; `out` para o de entrada, os demais espelham o caminho relativo
-a `src` sob o diretório de `out`). Em dia, não faz nada.
+Compiles `src` and the files it loads via `(load ...)` into .jl modules
+(one per .lisp; `out` for the entry one, the others mirror the path relative
+to `src` under the directory of `out`). If up to date, does nothing.
 """
 function compile_lisp(src::AbstractString; out::AbstractString=splitext(src)[1] * ".jl")
-    isfile(src) || throw(CompileError("compile: arquivo não encontrado: $src"))
+    isfile(src) || throw(CompileError("compile: file not found: $src"))
     out = abspath(out)
     res = AotResult(out, String[], String[])
     if _up_to_date(out)
@@ -190,13 +190,13 @@ end
 """
     compile_inline(src) -> (exprs, srcs)
 
-Como `compile_lisp`, mas sem gravar .jl (com `mod`, o ambiente de trabalho é
-esse módulo, que fica com as definições já avaliadas): devolve as formas emitidas de `src`
-(com as dos arquivos que ele carrega por `(load ...)` copiadas no lugar) e os
-.lisp de que dependem, na ordem de execução.
+Like `compile_lisp`, but without writing .jl files (with `mod`, the working environment is
+that module, which keeps the already-evaluated definitions): returns the emitted forms of `src`
+(with those of the files it loads via `(load ...)` copied in place) and the
+.lisp files they depend on, in execution order.
 """
 function compile_inline(src::AbstractString, mod::Union{Module,Nothing}=nothing)
-    isfile(src) || throw(CompileError("compile: arquivo não encontrado: $src"))
+    isfile(src) || throw(CompileError("compile: file not found: $src"))
     real = realpath(src)
     res = AotResult("", String[], String[])
     ctx = AotCtx(mod === nothing ? new_env() : new_env(mod), dirname(real), dirname(real), String[], Dict{String,String}(),
@@ -210,7 +210,7 @@ function compile_inline(src::AbstractString, mod::Union{Module,Nothing}=nothing)
     exprs, ctx.deps[real]
 end
 
-"`lia compile SRC [-o OUT.jl]`; devolve o código de saída."
+"`lia compile SRC [-o OUT.jl]`; returns the exit code."
 function compile_main(args::AbstractVector{<:AbstractString})
     src = nothing
     out = nothing
@@ -218,22 +218,22 @@ function compile_main(args::AbstractVector{<:AbstractString})
     while i <= length(args)
         a = args[i]
         if a == "-o"
-            i == length(args) && (println(stderr, "lia: -o precisa de um arquivo"); return 2)
+            i == length(args) && (println(stderr, "lia: -o needs a file"); return 2)
             out = args[i += 1]
         elseif startswith(a, "-") || src !== nothing
-            println(stderr, "lia compile: argumento inesperado: ", a); return 2
+            println(stderr, "lia compile: unexpected argument: ", a); return 2
         else
             src = a
         end
         i += 1
     end
-    src === nothing && (println(stderr, "uso: lia compile ARQUIVO.lisp [-o SAIDA.jl]"); return 2)
+    src === nothing && (println(stderr, "usage: lia compile FILE.lisp [-o OUT.jl]"); return 2)
     try
         res = out === nothing ? compile_lisp(src) : compile_lisp(src; out)
         for f in res.written
-            println("compilado ", f)
+            println("compiled ", f)
         end
-        isempty(res.written) && println("em dia ", res.out)
+        isempty(res.written) && println("up to date ", res.out)
         return 0
     catch e
         e isa InterruptException && rethrow()

@@ -1,7 +1,7 @@
 using Test
 using Lia
 
-# Inclui `jl` num módulo novo e devolve o que foi impresso.
+# Includes `jl` in a fresh module and returns what was printed.
 function run_compiled(jl)
     mktemp() do p, io
         redirect_stdout(io) do
@@ -24,7 +24,7 @@ end
         end
     end
 
-    @testset "(load) vira include; macros valem entre arquivos; só recompila o que mudou" begin
+    @testset "(load) becomes include; macros work across files; only recompiles what changed" begin
         mktempdir() do tmp
             src = joinpath(tmp, "src"); mkpath(joinpath(src, "sub"))
             write(joinpath(src, "sub", "util.lisp"), "(defmacro dobra (x) `(* 2 ,x))\n(defun inc (x) (+ x 1))\n")
@@ -35,23 +35,23 @@ end
             @test isfile(joinpath(tmp, "out", "sub", "util.jl"))
             @test run_compiled(out) == "41\n"
             @test !occursin("read_form", read(out, String))
-            # nada mudou: em dia
+            # nothing changed: up to date
             res = compile_lisp(joinpath(src, "main.lisp"); out)
             @test isempty(res.written)
-            # muda só main: util não é regravado
+            # only main changes: util is not rewritten
             sleep(0.01)
             write(joinpath(src, "main.lisp"), "(load \"sub/util\")\n(format t \"~a~%\" (inc (dobra 1)))\n")
             res = compile_lisp(joinpath(src, "main.lisp"); out)
             @test basename.(res.written) == ["main.jl"]
             @test run_compiled(out) == "3\n"
-            # muda a dependência: ambos mudam
+            # the dependency changes: both change
             write(joinpath(src, "sub", "util.lisp"), "(defmacro dobra (x) `(* 3 ,x))\n(defun inc (x) (+ x 1))\n")
             res = compile_lisp(joinpath(src, "main.lisp"); out)
             @test run_compiled(out) == "4\n"
         end
     end
 
-    @testset "erros" begin
+    @testset "errors" begin
         mktempdir() do tmp
             write(joinpath(tmp, "a.lisp"), "(load \"b\")")
             write(joinpath(tmp, "b.lisp"), "(load \"a\")")

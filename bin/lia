@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
-# lia [arquivo.lisp | -e EXPR | -i arquivo.lisp]; sem argumentos abre o REPL.
+# lia [file.lisp | -e EXPR | -i file.lisp]; with no arguments it opens the REPL.
 root="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 exec julia --startup-file=no --project="$root" -e 'using Lia; exit(Lia.main(ARGS))' -- "$@"

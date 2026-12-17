@@ -1,7 +1,7 @@
 using Test
 using Lia
 
-@testset "interop: Mod:nome, tipos, erros" begin
+@testset "interop: Mod:name, types, errors" begin
     ev(src) = Lia.eval_string(src, Lia.new_env())
     @test ev("(parse Int \"42\")") == 42
     @test ev("pi") == π
@@ -18,7 +18,7 @@ using Lia
     @test_throws Lia.UndefinedSymbolError ev("nonexistent")
     @test_throws Lia.UndefinedSymbolError ev("(Base.Math:foo 1)")
     msg(src) = try ev(src); "" catch e; sprint(showerror, e) end
-    @test occursin("símbolo indefinido: nonexistent", msg("nonexistent"))
+    @test occursin("undefined symbol: nonexistent", msg("nonexistent"))
     @test occursin("Base.Math", msg("(Base.Math:foo 1)"))
     @test_throws Lia.CompileError ev("(julia-type)")
 end
