@@ -65,3 +65,45 @@ end
         @test Base.invokelatest(isdefined, env.mod, :q1)
     end
 end
+
+@testset "loader: (load \"arq\")" begin
+    mktempdir() do d
+        mkpath(joinpath(d, "sub"))
+        w(n, s) = write(joinpath(d, n), s)
+        w("util.lisp", "(defun dobro (x) (* x 2))\n")
+        w("main.lisp", "(load \"util\")\n(defvar r (dobro 21))\n")
+        env = new_env()
+        @test load_file(joinpath(d, "main.lisp"), env)
+        @test load_string("r", env) == 42
+        # relativo ao arquivo que carrega, com a extensão opcional
+        w("sub/a.lisp", "(load \"b.lisp\")\n(defun fa () (fb))\n")
+        w("sub/b.lisp", "(defun fb () 7)\n")
+        w("top.lisp", "(load \"sub/a\")\n")
+        env = new_env()
+        @test load_file(joinpath(d, "top.lisp"), env)
+        @test load_string("(fa)", env) == 7
+        # inexistente
+        w("miss.lisp", "(load \"nada\")\n")
+        io = IOBuffer()
+        @test !load_file(joinpath(d, "miss.lisp"), new_env(); err=io)
+        @test occursin("arquivo não encontrado: nada", String(take!(io)))
+        # ciclo
+        w("c1.lisp", "(load \"c2\")\n")
+        w("c2.lisp", "(load \"c1\")\n")
+        io = IOBuffer()
+        @test !load_file(joinpath(d, "c1.lisp"), new_env(); err=io)
+        @test occursin("ciclo de inclusão: c1.lisp -> c2.lisp -> c1.lisp", String(take!(io)))
+        # erro dentro do incluído aponta o arquivo e a linha
+        w("bad.lisp", "(defvar x 1)\n(foo")
+        w("inc.lisp", "(load \"bad\")\n")
+        io = IOBuffer()
+        @test !load_file(joinpath(d, "inc.lisp"), new_env(); err=io)
+        @test occursin("inc.lisp:1", String(take!(io)))
+        # sem arquivo corrente: diretório de trabalho
+        cd(d) do
+            @test load_string("(load \"util\") (dobro 4)", new_env()) == 8
+        end
+        @test_throws CompileError load_string("(load 1)")
+        @test isempty(Lia.LOADING)
+    end
+end
