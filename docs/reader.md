@@ -76,7 +76,7 @@ aninhado.
 
 ### Não existe
 
-Dispatch `#` só os acima. `#{}`, `#_`, `#?`, `#(` como função anônima, `^`, `@x`,
+Dispatch `#` só os acima. `#{}`, `#_`, `#?`, `#(` como função anônima, `^`, o `@` de deref,
 `~` e `~@` do Clojure não existem; `#+`, `#-`, `#.` e `#p` ficam fora da v1. Todos
 dão `ReaderError`.
 
