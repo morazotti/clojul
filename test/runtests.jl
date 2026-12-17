@@ -14,6 +14,7 @@ using Lia
     include("types_test.jl")
     include("types_edge_test.jl")
     include("defstruct_test.jl")
+    include("defstruct_edge_test.jl")
     include("core_test.jl")
     include("core_edge_test.jl")
     include("broadcast_test.jl")
