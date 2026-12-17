@@ -1,18 +1,27 @@
 # REPL e linha de comando.
 #
 # - repl(in, out)    laço ler-avaliar-imprimir; entrada incompleta continua lendo
-# - run_file(path)   executa um arquivo .cljl (ou .cljc/.clj) no namespace corrente
+# - repl_tty()       REPL com edição de linha e Tab (\alpha<TAB> -> α)
 # - main(args)       ponto de entrada de `clojul` (bin/clojul)
 #
-# O REPL mantém *1, *2, *3 (últimos resultados) e *e (última exceção) como
-# vars do namespace corrente. Erros nunca encerram o laço.
+# O REPL mantém *1, *2, *3 (últimos resultados) e *e (último erro) como globais
+# do módulo do ambiente. Erros nunca encerram o laço.
+
+using REPL
+
+"Ambiente global do REPL e da linha de comando (um módulo `user`)."
+const USER_ENV = Ref{CEnv}()
+user_env() = isassigned(USER_ENV) ? USER_ENV[] : (USER_ENV[] = new_env(Module(:user)))
+
+"Descarta o ambiente global; o próximo uso cria outro."
+reset_env!() = (USER_ENV[] = new_env(Module(:user)))
 
 """
     input_complete(text) -> Bool
 
-`false` se `text` termina no meio de uma forma (parênteses, string ou mapa
-abertos), ou seja, o REPL deve continuar lendo; erros de leitura reais contam
-como completos (serão reportados na avaliação).
+`false` se `text` termina no meio de uma forma (parênteses, string ou comentário
+de bloco abertos), ou seja, o REPL deve continuar lendo; erros de leitura reais
+contam como completos (serão reportados na avaliação).
 """
 function input_complete(text::AbstractString)
     try
@@ -23,59 +32,47 @@ function input_complete(text::AbstractString)
     end
 end
 
-function _set_var!(ns::Namespace, name::AbstractString, v)
-    Core.eval(ns.mod, Expr(:global, Expr(:(=), Symbol(name), QuoteNode(v))))
-    push!(ns.env.globals, Sym(name))
-    v
-end
+_set_var!(env::CEnv, name::Symbol, v) = Core.eval(env.mod, Expr(:global, Expr(:(=), name, QuoteNode(v))))
 
-function _init_repl_vars!(ns::Namespace)
-    for n in ("*1", "*2", "*3", "*e")
-        Sym(n) in ns.env.globals || _set_var!(ns, n, nothing)
+const _REPL_VARS = (Symbol("*1"), Symbol("*2"), Symbol("*3"), Symbol("*e"))
+
+function _init_repl_vars!(env::CEnv)
+    for n in _REPL_VARS
+        Base.invokelatest(isdefined, env.mod, n) || _set_var!(env, n, nothing)
     end
 end
 
-function _push_result!(ns::Namespace, v)
-    _init_repl_vars!(ns)
-    old1 = Core.eval(ns.mod, Symbol("*1"))
-    old2 = Core.eval(ns.mod, Symbol("*2"))
-    _set_var!(ns, "*3", old2)
-    _set_var!(ns, "*2", old1)
-    _set_var!(ns, "*1", v)
+function _push_result!(env::CEnv, v)
+    _init_repl_vars!(env)
+    old1 = Base.invokelatest(getglobal, env.mod, _REPL_VARS[1])
+    old2 = Base.invokelatest(getglobal, env.mod, _REPL_VARS[2])
+    _set_var!(env, _REPL_VARS[3], old2); _set_var!(env, _REPL_VARS[2], old1); _set_var!(env, _REPL_VARS[1], v)
 end
 
-function _report_error(io::IO, e, where_::AbstractString="")
-    msg = e isa ReaderError ?
-          string("Erro de leitura: ", e.msg, " (linha ", e.line, ", coluna ", e.col, ")") :
-          e isa AnalyzerError ? string("Erro de compilação: ", e.msg) :
-          string("Erro: ", sprint(showerror, e))
-    Base.println(io, isempty(where_) ? msg : string(where_, ": ", msg))
+function _record_error!(env::CEnv, e)
+    _init_repl_vars!(env)
+    _set_var!(env, _REPL_VARS[4], e)
 end
 
 "Avalia o texto (uma ou mais formas) no REPL: imprime cada resultado, guarda *1/*e."
-function _repl_eval(text::AbstractString, out::IO, err::IO)
-    local forms
-    try
-        forms = read_all(text)
-    catch e
-        _report_error(err, e)
-        ns = current_ns(); _init_repl_vars!(ns); _set_var!(ns, "*e", e)
-        return
-    end
-    for f in forms
+function _repl_eval(text::AbstractString, out::IO, err::IO, env::CEnv)
+    r = PosReader(IOBuffer(text))
+    while true
         try
-            v = eval_form(f, current_ns())
-            _push_result!(current_ns(), v)   # (ns ...) pode ter trocado o ns
-            Base.println(out, Base.invokelatest(print_str, v))
+            f = read_form(r; eof_error=false, eof_value=EOF_MARK)
+            f === EOF_MARK && return
+            v = eval_form(f, env)
+            _push_result!(env, v)
+            println(out, Base.invokelatest(print_str, v))
         catch e
             e isa InterruptException && rethrow()
-            _report_error(err, e)
-            ns = current_ns(); _init_repl_vars!(ns); _set_var!(ns, "*e", e)
+            println(err, error_message(e))
+            _record_error!(env, e)
+            e isa ReaderError && return   # o leitor não se recupera no meio da forma
         end
     end
 end
 
-const REPL_PRINT_LENGTH = 100
 const HISTORY_FILE = joinpath(homedir(), ".clojul_history")
 const HISTORY_SEP = "\n\x01\n"
 
@@ -90,41 +87,28 @@ function _save_history(hist)
     end
 end
 
-"""
-    repl(input=stdin, out=stdout; err=out, prompt=true, history=false)
+const QUIT_INPUTS = (":quit", ":q", "(exit)", "(quit)")
 
-Laço do REPL. Lê linhas; se a forma está incompleta, continua lendo (prompt
-de continuação). `:quit`, `(exit)` ou EOF encerram. Erros são impressos em
-`err` e o laço segue. Com `history`, as entradas vão para ~/.clojul_history.
 """
-function repl(input::IO=stdin, out::IO=stdout; err::IO=out, prompt::Bool=true, history::Bool=false)
+    repl(input=stdin, out=stdout; err=out, prompt=true, history=false, env=user_env())
+
+Laço do REPL. Lê linhas; se a forma está incompleta, continua lendo (prompt de
+continuação). `:quit`, `(exit)` ou EOF encerram. Erros são impressos em `err` e
+o laço segue. Com `history`, as entradas vão para ~/.clojul_history.
+"""
+function repl(input::IO=stdin, out::IO=stdout; err::IO=out, prompt::Bool=true,
+              history::Bool=false, env::CEnv=user_env())
     hist = history ? _load_history() : String[]
-    # REPL: *print-length* padrão 100 (scripts e -e seguem nil); restaurado ao sair
-    old_default = DEFAULT_PRINT_LENGTH[]
-    DEFAULT_PRINT_LENGTH[] = REPL_PRINT_LENGTH
-    for ns in values(NAMESPACES)
-        _modvar(ns.mod, Symbol("*print-length*")) === nothing &&
-            _set_var!(ns, "*print-length*", REPL_PRINT_LENGTH)
-    end
-    try
-        _repl_loop(input, out, err, prompt, history, hist)
-    finally
-        DEFAULT_PRINT_LENGTH[] = old_default
-    end
-end
-
-function _repl_loop(input, out, err, prompt, history, hist)
-    _init_repl_vars!(current_ns())
+    _init_repl_vars!(env)
     buf = ""
     while true
         if prompt
-            nsname = print_str(current_ns().name)
-            print(out, isempty(buf) ? string(nsname, "=> ") : string(" "^max(0, length(nsname) - 1), "#_=> "))
+            print(out, isempty(buf) ? "clojul> " : "   ...> ")
             flush(out)
         end
         if eof(input)
-            isempty(buf) || _repl_eval(buf, out, err)   # termina no meio de uma forma
-            prompt && Base.println(out)
+            isempty(buf) || _repl_eval(buf, out, err, env)   # termina no meio de uma forma
+            prompt && println(out)
             break
         end
         line = readline(input)
@@ -133,31 +117,68 @@ function _repl_loop(input, out, err, prompt, history, hist)
             buf = ""
             continue
         end
-        strip(buf) in (":quit", ":q", "(exit)", "(quit)") && break
+        strip(buf) in QUIT_INPUTS && break
         input_complete(buf) || continue
         push!(hist, buf)
-        _repl_eval(buf, out, err)
+        _repl_eval(buf, out, err, env)
         buf = ""
     end
     history && _save_history(hist)
     nothing
 end
 
-"""
-    repl_tty(; history=true)
+# ---- Tab: \alpha<TAB> -> α --------------------------------------------------
 
-REPL interativo com edição de linha embutida (REPL.LineEdit do stdlib): setas,
-Home/End, Ctrl-A/E/K/U/W, histórico com cima/baixo e Ctrl-R. Enter com a forma
-incompleta insere uma nova linha no editor. Ctrl-D (linha vazia) sai; Ctrl-C
-descarta a linha. Só deve ser usado quando stdin e stdout são terminais.
 """
-function repl_tty(; history::Bool=true)
+    latex_completions(before) -> (candidatos, parcial)
+
+Completa o token `\\...` que termina em `before` (o texto antes do cursor) com
+`REPL.REPLCompletions.latex_symbols` (`\\alpha` -> `α`) e `emoji_symbols`
+(`\\:smile:`). Sem token com barra invertida, devolve `([], "")`. Com nome
+exato, um candidato (o símbolo); com prefixo, os nomes que o completam.
+"""
+function latex_completions(before::AbstractString)
+    m = match(r"\\[^\s()\[\]{}\"'`,;\\]*$", before)
+    m === nothing && return String[], ""
+    tok = String(m.match)
+    haskey(REPL.REPLCompletions.latex_symbols, tok) && return [REPL.REPLCompletions.latex_symbols[tok]], tok
+    haskey(REPL.REPLCompletions.emoji_symbols, tok) && return [REPL.REPLCompletions.emoji_symbols[tok]], tok
+    cands = String[]
+    for tbl in (REPL.REPLCompletions.latex_symbols, REPL.REPLCompletions.emoji_symbols)
+        for k in keys(tbl)
+            startswith(k, tok) && push!(cands, k)
+        end
+    end
+    sort!(cands), tok
+end
+
+"Provedor de completion do REPL: só símbolos LaTeX/emoji (`\\alpha<TAB>`)."
+struct LiaCompletions <: REPL.LineEdit.CompletionProvider end
+
+function REPL.LineEdit.complete_line(::LiaCompletions, s::REPL.LineEdit.PromptState; hint::Bool=false)
+    full = REPL.LineEdit.input_string(s)
+    before = String(codeunits(full)[1:position(s)])
+    cands, tok = latex_completions(before)
+    cands, tok, !isempty(cands)
+end
+REPL.LineEdit.complete_line(c::LiaCompletions, s::REPL.LineEdit.PromptState, ::Module; hint::Bool=false) =
+    REPL.LineEdit.complete_line(c, s; hint)
+
+"""
+    repl_tty(; history=true, env=user_env())
+
+REPL interativo com edição de linha (REPL.LineEdit do stdlib): setas, Home/End,
+Ctrl-A/E/K/U/W, histórico com cima/baixo e Ctrl-R, e Tab completando `\\alpha`
+em `α`. Enter com a forma incompleta insere uma nova linha. Ctrl-D (linha vazia)
+sai; Ctrl-C descarta a linha. Só deve ser usado quando stdin e stdout são terminais.
+"""
+function repl_tty(; history::Bool=true, env::CEnv=user_env())
     term = REPL.Terminals.TTYTerminal(get(ENV, "TERM", "dumb"), stdin, stdout, stderr)
     hp = REPL.REPLHistoryProvider(Dict{Symbol,Any}())
     entries = history ? _load_history() : String[]
-    prompt = REPL.LineEdit.Prompt(
-        () -> string(print_str(current_ns().name), "=> ");
+    prompt = REPL.LineEdit.Prompt("clojul> ";
         prompt_prefix="\e[32m", prompt_suffix="\e[0m",
+        complete=LiaCompletions(),
         on_enter=s -> input_complete(REPL.LineEdit.input_string(s)))
     prompt.hist = hp
     hp.mode_mapping[:clojul] = prompt
@@ -168,110 +189,81 @@ function repl_tty(; history::Bool=true)
     REPL.history_reset_state(hp)
     interface = REPL.LineEdit.ModalInterface([prompt])
     s = REPL.LineEdit.init_state(term, interface)
-    _init_repl_vars!(current_ns())
+    _init_repl_vars!(env)
     while true
         local buf, ok
         try
             buf, ok, _ = REPL.LineEdit.prompt!(term, interface, s)
         catch e
             e isa InterruptException || rethrow()
-            Base.println(stdout, "^C")
+            println(stdout, "^C")
             continue
         end
-        ok || (Base.println(stdout); break)
+        ok || (println(stdout); break)
         text = String(take!(buf))
         isempty(strip(text)) && continue
-        strip(text) in (":quit", ":q", "(exit)", "(quit)") && break
+        strip(text) in QUIT_INPUTS && break
         push!(entries, text)
         _remember!(text)
         REPL.history_reset_state(hp)
-        _repl_eval(text, stdout, stdout)
+        _repl_eval(text, stdout, stdout, env)
     end
     history && _save_history(entries)
     nothing
 end
 
-"REPL do `clojul` sem argumentos: com edição de linha em terminal, simples em pipe."
+"REPL de `clojul` sem argumentos: com edição de linha em terminal, simples em pipe."
 function _interactive_repl()
     if stdin isa Base.TTY && stdout isa Base.TTY
         try
             return repl_tty()
         catch e
             e isa InterruptException && rethrow()
-            Base.println(stderr, "clojul: edição de linha indisponível (", sprint(showerror, e), "); usando REPL simples")
+            println(stderr, "clojul: edição de linha indisponível (", sprint(showerror, e), "); usando REPL simples")
         end
     end
     repl(stdin, stdout; history=true)
 end
 
-"""
-    run_file(path; err=stderr) -> Bool
-
-Executa o arquivo forma a forma no namespace corrente. Em erro, imprime
-`arquivo:linha:coluna` (leitura) ou `arquivo:linha` (início da forma) em `err`
-e devolve `false`.
-"""
-function run_file(path::AbstractString; err::IO=stderr)
-    isfile(path) || (Base.println(err, "clojul: arquivo não encontrado: ", path); return false)
-    r = PosReader(IOBuffer(read(path, String)))
-    while true
-        while (c = _peek(r)) !== nothing && (isspace(c) || c == ',')
-            _next!(r)
-        end
-        line = r.line
-        try
-            f = read_form(r; eof_error=false, eof_value=EOF_MARK)
-            f === EOF_MARK && return true
-            eval_form(f, current_ns())
-        catch e
-            _report_error(err, e, e isa ReaderError ? string(path, ":", e.line, ":", e.col) :
-                                                      string(path, ":", line))
-            return false
-        end
-    end
-end
-
 const USAGE = """
-uso: clojul [opções] [arquivo.cljl [args...]]
-  (sem argumentos)   inicia o REPL
-  arquivo.cljl       executa o arquivo
+uso: clojul [opções] [arquivo.lisp [args...]]
+  (sem argumentos)   inicia o REPL (Tab completa \\alpha em α)
+  arquivo.lisp       executa o arquivo
   -e EXPR            avalia EXPR e imprime o resultado
-  -i arquivo.cljl    executa o arquivo e entra no REPL
+  -i arquivo.lisp    executa o arquivo e entra no REPL
   -h, --help         esta ajuda
 """
 
 "Ponto de entrada de `clojul`; devolve o código de saída."
 function main(args::AbstractVector{<:AbstractString}=ARGS)
-    if isempty(args)
-        _interactive_repl()
-        return 0
-    end
+    isempty(args) && (_interactive_repl(); return 0)
     a = args[1]
+    env = user_env()
     if a in ("-h", "--help")
         print(USAGE)
         return 0
     elseif a == "-e"
-        length(args) >= 2 || (Base.println(stderr, "clojul: -e precisa de uma expressão"); return 2)
+        length(args) >= 2 || (println(stderr, "clojul: -e precisa de uma expressão"); return 2)
         try
-            for f in read_all(args[2])
-                Base.println(Base.invokelatest(print_str, eval_form(f, current_ns())))
+            r = PosReader(IOBuffer(args[2]))
+            while (f = read_form(r; eof_error=false, eof_value=EOF_MARK)) !== EOF_MARK
+                println(Base.invokelatest(print_str, eval_form(f, env)))
             end
         catch e
-            _report_error(stderr, e)
+            e isa InterruptException && rethrow()
+            println(stderr, error_message(e))
             return 1
         end
         return 0
     elseif a == "-i"
-        length(args) >= 2 || (Base.println(stderr, "clojul: -i precisa de um arquivo"); return 2)
-        is_legacy_source(args[2]) && Base.println(stderr, "clojul: aviso: extensão .clj é legada; prefira .cljl")
-        ok = run_file(args[2])
+        length(args) >= 2 || (println(stderr, "clojul: -i precisa de um arquivo"); return 2)
+        ok = load_file(args[2], env)
         _interactive_repl()
         return ok ? 0 : 1
     elseif startswith(a, "-")
-        Base.println(stderr, "clojul: opção desconhecida: ", a); print(stderr, USAGE)
+        println(stderr, "clojul: opção desconhecida: ", a); print(stderr, USAGE)
         return 2
     end
-    is_legacy_source(a) && Base.println(stderr, "clojul: aviso: extensão .clj é legada; prefira .cljl")
-    _set_var!(current_ns(), "*command-line-args*", list(args[2:end]...))
-    return run_file(a) ? 0 : 1
+    _set_var!(env, Symbol("*command-line-args*"), String.(args[2:end]))
+    return load_file(a, env) ? 0 : 1
 end

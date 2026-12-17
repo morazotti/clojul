@@ -9,6 +9,8 @@ include("data.jl")
 include("reader.jl")
 include("compiler.jl")
 include("core.jl")
+include("loader.jl")
+include("repl.jl")
 
 "Importa o core (Prelude) em `mod`: as funções de CL com nome em snake_case."
 function import_core!(mod::Module)
@@ -19,6 +21,7 @@ function import_core!(mod::Module)
 end
 
 export read_form, read_string, read_all, ReaderError, print_str, kebab_to_snake,
-       compile_form, eval_form, eval_string, macroexpand_form, new_env, CEnv, CompileError, import_core!
+       compile_form, eval_form, load_string, load_file, find_source, eval_string, macroexpand_form,
+       new_env, CEnv, CompileError, import_core!
 
 end # module

@@ -1,5 +1,5 @@
 # clojul
-
+![a](logo.webp)
 Clojure sobre o motor de Julia, da mesma maneira que Clojure roda na JVM e
 ClojureScript roda sobre JS. O clojul é um **compilador de Clojure para código
 Julia**: lê o texto Clojure, converte em expressões Julia e deixa o Julia
@@ -10,11 +10,11 @@ compilá-las e executá-las.
 
 ## Extensões de arquivo
 
-- `.cljl`: Clojure sobre Julia (extensão própria; não conflita com clj-kondo, CIDER, clojure-lsp).
+- `.lisp`: código-fonte (Lisp sobre Julia).
 - `.cljc`: código compartilhado; use `#?(:cljl ... :default ...)` para ramos próprios.
 - `.clj`: ainda aceito, com aviso na CLI.
 
-Busca por nome de namespace: `.cljl`, depois `.cljc`, depois `.clj` (`Clojul.find_source`).
+Busca por nome de namespace: `.lisp` (`Clojul.find_source`).
 
 ## Instalação
 
@@ -40,15 +40,15 @@ A primeira execução compila o pacote e demora alguns segundos.
 
 ```
 bin/clojul                 # REPL (entrada multi-linha, histórico em ~/.clojul_history, *1 *2 *3 *e)
-bin/clojul arquivo.cljl    # executa o arquivo (erros: arquivo:linha[:coluna])
+bin/clojul arquivo.lisp    # executa o arquivo (erros: arquivo:linha[:coluna])
 bin/clojul -e '(+ 1 2)'    # avalia uma expressão
-bin/clojul -i arquivo.cljl # executa e entra no REPL
+bin/clojul -i arquivo.lisp # executa e entra no REPL
 ```
 
 Sai com `:quit`, `(exit)` ou Ctrl-D. Em terminal o REPL já traz edição de
-linha (setas, histórico, Ctrl-A/E/R), sem `rlwrap`. Detalhes em [docs/repl.md](docs/repl.md).
+linha (setas, histórico, Ctrl-A/E/R), sem `rlwrap`, e `\alpha<TAB>` vira `α`. Detalhes em [docs/repl.md](docs/repl.md).
 
-Um exemplo completo. Salve como `fatorial.cljl`:
+Um exemplo completo. Salve como `fatorial.lisp`:
 
 ```clojure
 (defn fatorial [n]
@@ -62,7 +62,7 @@ Um exemplo completo. Salve como `fatorial.cljl`:
 ```
 
 ```
-$ bin/clojul fatorial.cljl
+$ bin/clojul fatorial.lisp
 3628800
 20
 ```
