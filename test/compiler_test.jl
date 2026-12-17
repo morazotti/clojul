@@ -1,12 +1,12 @@
-using Clojul
+using Lia
 
 @testset "compiler" begin
-    ev(src) = Clojul.eval_string(src)
-    cmp(src) = Clojul.compile_form(read_string(src), Clojul.new_env())
+    ev(src) = Lia.eval_string(src)
+    cmp(src) = Lia.compile_form(read_string(src), Lia.new_env())
     # várias formas, em um ambiente só
     function evs(src)
-        env = Clojul.new_env()
-        Clojul.eval_string(src, env)
+        env = Lia.new_env()
+        Lia.eval_string(src, env)
     end
 
     @testset "atomos e coleções" begin
@@ -46,7 +46,7 @@ using Clojul
         @test ev("(let ((x 1)) (let ((x 2) (y x)) (+ (* 10 x) y)))") == 21
         @test ev("(let ((x 1)) (let* ((x 2) (y x)) (+ (* 10 x) y)))") == 22
         @test ev("(let ((a 1) (b 2)) (let ((a b) (b a)) #(a b)))") == [2, 1]
-        @test_throws Clojul.CompileError ev("(let (1) 2)")
+        @test_throws Lia.CompileError ev("(let (1) 2)")
     end
 
     @testset "nomes no Expr: sem sufixo, kebab->snake" begin
@@ -66,20 +66,20 @@ using Clojul
         @test ev("((lambda ()))") === nothing
         @test ev("((lambda (x::Int) x) 3)") == 3
         @test_throws MethodError ev("((lambda (x::Int) x) \"s\")")
-        env = Clojul.new_env()
-        Clojul.eval_string("(defun fat (n) \"doc\" (if (< n 2) 1 (* n (fat (- n 1)))))", env)
-        @test Clojul.eval_string("(fat 10)", env) == 3628800
-        Clojul.eval_string("(defun soma-tudo (&rest xs) (apply + xs))", env)
-        @test Clojul.eval_string("(soma-tudo 1 2 3)", env) == 6
+        env = Lia.new_env()
+        Lia.eval_string("(defun fat (n) \"doc\" (if (< n 2) 1 (* n (fat (- n 1)))))", env)
+        @test Lia.eval_string("(fat 10)", env) == 3628800
+        Lia.eval_string("(defun soma-tudo (&rest xs) (apply + xs))", env)
+        @test Lia.eval_string("(soma-tudo 1 2 3)", env) == 6
         # Lisp-1: funções são valores
-        Clojul.eval_string("(defun twice (f x) (f (f x)))", env)
-        @test Clojul.eval_string("(twice #'fat 3)", env) == 720
-        @test Clojul.eval_string("(twice (lambda (x) (+ x 1)) 0)", env) == 2
+        Lia.eval_string("(defun twice (f x) (f (f x)))", env)
+        @test Lia.eval_string("(twice #'fat 3)", env) == 720
+        @test Lia.eval_string("(twice (lambda (x) (+ x 1)) 0)", env) == 2
     end
 
     @testset "defvar / defparameter / setf" begin
-        env = Clojul.new_env()
-        e(s) = Clojul.eval_string(s, env)
+        env = Lia.new_env()
+        e(s) = Lia.eval_string(s, env)
         @test e("(defvar *n* 1)") === Symbol("*n*")
         @test e("(defvar *n* 99)") === Symbol("*n*")  # defvar não sobrescreve
         @test e("*n*") == 1
@@ -96,8 +96,8 @@ using Clojul
         @test e("(let ((m #2A((1 2) (3 4)))) (setf (aref m 2 1) 0) m)") == [1 2; 0 4]
         @test e("(let ((h (make-hash-table))) (setf (gethash :a h) 1) (gethash :a h))") == 1
         @test e("(setf (gethash 1 (make-hash-table)) 5)") == 5
-        @test_throws Clojul.CompileError e("(setf (foo 1) 2)")
-        @test_throws Clojul.CompileError e("(setf x)")
+        @test_throws Lia.CompileError e("(setf (foo 1) 2)")
+        @test_throws Lia.CompileError e("(setf x)")
     end
 
     @testset "hash / dict / keyword" begin
@@ -107,7 +107,7 @@ using Clojul
         @test ev("(:z {:a 1})") === nothing
         @test ev("(:z {:a 1} 0)") == 0
         @test ev("(let ((m {:k 3})) (:k m))") == 3
-        @test_throws Clojul.CompileError ev("(:a)")
+        @test_throws Lia.CompileError ev("(:a)")
     end
 
     @testset "-> e ->>" begin
@@ -115,12 +115,12 @@ using Clojul
         @test ev("(->> 5 (- 2) (* 10))") == -30
         @test ev("(-> 4 sqrt)") == 2.0
         @test ev("(->> #(1 2 3) (map (lambda (x) (* x x))) (apply +))") == 14
-        @test_throws Clojul.CompileError ev("(->)")
+        @test_throws Lia.CompileError ev("(->)")
     end
 
     @testset "macros" begin
-        env = Clojul.new_env()
-        e(s) = Clojul.eval_string(s, env)
+        env = Lia.new_env()
+        e(s) = Lia.eval_string(s, env)
         e("(defmacro my-unless (c &rest body) `(if ,c nil (progn ,@body)))")
         @test e("(my-unless false 1 2)") == 2
         @test e("(my-unless true 1 2)") === nothing
@@ -138,19 +138,19 @@ using Clojul
         @test e("(let ((v 1)) (capt v))") == 200
         # nome local sombreia a macro
         @test e("(let ((my-unless (lambda (a b c) :local))) (my-unless 1 2 3))") === :local
-        @test Clojul.macroexpand_form(read_string("(my-unless a b)"), env) isa Expr
-        @test_throws Clojul.CompileError e("(swap 1)")
+        @test Lia.macroexpand_form(read_string("(my-unless a b)"), env) isa Expr
+        @test_throws Lia.CompileError e("(swap 1)")
         # quasiquote aninhado e vetor
         @test e("`#(1 ,(+ 1 1))") == [1, 2]
         @test e("`(a ,(+ 1 2))") == read_string("(a 3)")
         @test e("`(a ,@#(1 2) b)") == read_string("(a 1 2 b)")
         @test e("`(a `(b ,(c ,(+ 1 2))))") == read_string("(a `(b ,(c 3)))")
-        @test_throws Clojul.CompileError e(",x")
+        @test_throws Lia.CompileError e(",x")
     end
 
     @testset "laços, captura e shadowing" begin
-        env = Clojul.new_env()
-        e(s) = Clojul.eval_string(s, env)
+        env = Lia.new_env()
+        e(s) = Lia.eval_string(s, env)
         # cada iteração captura o seu valor
         e("(defun fecha () (let ((fs (make-hash-table))) (dotimes (i 3) (setf (gethash i fs) (lambda () i))) fs))")
         @test [f() for (_, f) in sort!(collect(e("(fecha)")); by=first)] == [0, 1, 2]

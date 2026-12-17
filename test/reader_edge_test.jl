@@ -1,6 +1,6 @@
 using Test
-using Clojul
-using Clojul: read_string, read_all, ReaderError
+using Lia
+using Lia: read_string, read_all, ReaderError
 
 # Bordas do reader (oou.6): EOF em cada contexto, Unicode, #nA irregular,
 # posições de erro e tokens ambíguos.

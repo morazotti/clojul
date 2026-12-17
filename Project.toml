@@ -1,5 +1,5 @@
-name = "Clojul"
-uuid = "5f0c1d52-8a43-4b6e-9d1a-3c7e2b9a4f10"
+name = "Lia"
+uuid = "bec4d8c6-0c3c-47e3-b52e-7dacd1c71795"
 version = "0.1.0"
 
 [deps]

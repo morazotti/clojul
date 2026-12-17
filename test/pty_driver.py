@@ -1,4 +1,4 @@
-# Dirige bin/clojul num pseudo-terminal: pty_driver.py HOME BIN 'JSON lista de teclas'
+# Dirige bin/lia num pseudo-terminal: pty_driver.py HOME BIN 'JSON lista de teclas'
 # Imprime a saída bruta do terminal em stdout e o código de saída na última linha.
 import json, os, pty, select, sys, time
 
@@ -23,7 +23,7 @@ def drain(secs, until=None):
                 return
             out += d
 
-drain(60, b"clojul> ")           # espera o primeiro prompt
+drain(60, b"lia> ")           # espera o primeiro prompt
 for k in keys:
     mark = len(out)
     os.write(fd, k.encode())

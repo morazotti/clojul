@@ -1,11 +1,11 @@
 using Test
-using Clojul
+using Lia
 
 # Migração CL (épico oou): só os testes do reader e do modelo de dados rodam
 # por enquanto; os demais arquivos *_test.jl são da base Clojure e voltam
 # reescritos pelas issues seguintes.
-@testset "Clojul" begin
-    @test Clojul isa Module
+@testset "Lia" begin
+    @test Lia isa Module
     include("reader_test.jl")
     include("reader_edge_test.jl")
     include("compiler_test.jl")

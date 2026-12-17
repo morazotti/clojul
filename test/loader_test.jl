@@ -1,5 +1,5 @@
 using Test
-using Clojul
+using Lia
 
 @testset "loader: find_source (.lisp)" begin
     mktempdir() do d

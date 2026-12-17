@@ -1,4 +1,4 @@
-using Clojul
+using Lia
 
 @testset "namespace e eval_string" begin
     reset_namespaces!()

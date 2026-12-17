@@ -1,6 +1,6 @@
 # Bordas do core (Prelude): nil, tipos mistos, tamanhos diferentes, limites, erros.
 using Test
-using Clojul
+using Lia
 
 @testset "core: bordas" begin
     ev(s, env=new_env()) = eval_string(s, env)

@@ -1,10 +1,10 @@
-using Clojul
+using Lia
 
 # Bordas do broadcasting (mapv / map 'vector): aliases, aridade, escalares,
 # funções do usuário, shadowing e erros do Julia.
 @testset "broadcasting: bordas" begin
-    ev(src) = Clojul.eval_string(src)
-    cmp(src) = Clojul.compile_form(read_string(src), Clojul.new_env())
+    ev(src) = Lia.eval_string(src)
+    cmp(src) = Lia.compile_form(read_string(src), Lia.new_env())
 
     @testset "aliases de operador" begin
         @test cmp("(mapv = a b)") == Expr(:., :(==), Expr(:tuple, :a, :b))
@@ -38,9 +38,9 @@ using Clojul
 
     @testset "erros" begin
         @test_throws DimensionMismatch ev("(map 'vector + #(1 2) #(1 2 3))")
-        @test_throws Clojul.CompileError ev("(mapv)")
-        @test_throws Clojul.CompileError ev("(map 'vector)")
-        @test_throws Clojul.CompileError ev("(map 'array + #(1))")
+        @test_throws Lia.CompileError ev("(mapv)")
+        @test_throws Lia.CompileError ev("(map 'vector)")
+        @test_throws Lia.CompileError ev("(map 'array + #(1))")
         @test_throws MethodError ev("(map 'vector (lambda (x) x) #(1 2) #(3 4))")  # aridade: Julia
         @test_throws MethodError ev("(mapv + #(1 2) nil)")  # nil é nothing
     end

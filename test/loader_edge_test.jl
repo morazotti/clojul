@@ -1,5 +1,5 @@
 using Test
-using Clojul
+using Lia
 
 @testset "loader (bordas): World Age" begin
     env = new_env()
@@ -24,7 +24,7 @@ end
 end
 
 @testset "REPL (bordas): Tab LaTeX" begin
-    @test Clojul.latex_completions("\\alpha\\")[2] == "\\"       # nova barra começa outro token
-    @test Clojul.latex_completions("\\alpha_1") == (String[], "\\alpha_1")
-    @test Clojul.latex_completions("x\\_1") == (["₁"], "\\_1")
+    @test Lia.latex_completions("\\alpha\\")[2] == "\\"       # nova barra começa outro token
+    @test Lia.latex_completions("\\alpha_1") == (String[], "\\alpha_1")
+    @test Lia.latex_completions("x\\_1") == (["₁"], "\\_1")
 end

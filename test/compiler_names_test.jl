@@ -1,10 +1,10 @@
-using Clojul
+using Lia
 
 # Nomes no Expr gerado: o do usuário passa intacto (kebab -> snake, sem #N);
 # temporárias do compilador são gensyms; captura e shadowing.
 @testset "compiler: nomes, gensym, captura, shadowing" begin
-    cmp(src) = Clojul.compile_form(read_string(src), Clojul.new_env())
-    ev(src, env=Clojul.new_env()) = Clojul.eval_string(src, env)
+    cmp(src) = Lia.compile_form(read_string(src), Lia.new_env())
+    ev(src, env=Lia.new_env()) = Lia.eval_string(src, env)
 
     # símbolos (de qualquer profundidade) de um Expr
     function syms(x, acc=Symbol[])
@@ -46,7 +46,7 @@ using Clojul
     end
 
     @testset "captura de variável do laço por lambda" begin
-        env = Clojul.new_env()
+        env = Lia.new_env()
         ev("(defparameter *fs* (make-hash-table))", env)
         ev("(dotimes (i 3) (setf (gethash i *fs*) (lambda () (* i 10))))", env)
         @test [f() for (_, f) in sort!(collect(ev("*fs*", env)); by=first)] == [0, 10, 20]
@@ -81,10 +81,10 @@ using Clojul
         ex = cmp("(setf (gethash :k h) 1)")
         @test ex == Expr(:(=), Expr(:ref, :h, QuoteNode(:k)), 1)
         # global dentro de defun declara `global`; local de mesmo nome, não
-        env = Clojul.new_env()
+        env = Lia.new_env()
         ev("(defvar *n* 0)", env)
-        @test Clojul.compile_form(read_string("(setf *n* 1)"), env).head === :block
-        @test Clojul.compile_form(read_string("(let ((*n* 0)) (setf *n* 1))"), env).args[2].args[end] ==
+        @test Lia.compile_form(read_string("(setf *n* 1)"), env).head === :block
+        @test Lia.compile_form(read_string("(let ((*n* 0)) (setf *n* 1))"), env).args[2].args[end] ==
               Expr(:(=), Symbol("*n*"), 1)
         # setf de dois places devolve bloco, na ordem
         @test cmp("(setf a 1 b 2)") == Expr(:block, Expr(:(=), :a, 1), Expr(:(=), :b, 2))

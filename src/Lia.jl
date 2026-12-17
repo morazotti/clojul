@@ -1,4 +1,4 @@
-module Clojul
+module Lia
 
 # Migração para o dialeto Common Lisp (épico oou): por ora o reader, o modelo
 # de dados, o compilador (forma -> Expr) e o core (Prelude). O loader, o

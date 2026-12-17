@@ -2,7 +2,7 @@
 #
 # - repl(in, out)    laço ler-avaliar-imprimir; entrada incompleta continua lendo
 # - repl_tty()       REPL com edição de linha e Tab (\alpha<TAB> -> α)
-# - main(args)       ponto de entrada de `clojul` (bin/clojul)
+# - main(args)       ponto de entrada de `lia` (bin/lia)
 #
 # O REPL mantém *1, *2, *3 (últimos resultados) e *e (último erro) como globais
 # do módulo do ambiente. Erros nunca encerram o laço.
@@ -73,7 +73,7 @@ function _repl_eval(text::AbstractString, out::IO, err::IO, env::CEnv)
     end
 end
 
-const HISTORY_FILE = joinpath(homedir(), ".clojul_history")
+const HISTORY_FILE = joinpath(homedir(), ".lia_history")
 const HISTORY_SEP = "\n\x01\n"
 
 _load_history() = isfile(HISTORY_FILE) ? filter(!isempty, split(read(HISTORY_FILE, String), HISTORY_SEP)) : String[]
@@ -94,7 +94,7 @@ const QUIT_INPUTS = (":quit", ":q", "(exit)", "(quit)")
 
 Laço do REPL. Lê linhas; se a forma está incompleta, continua lendo (prompt de
 continuação). `:quit`, `(exit)` ou EOF encerram. Erros são impressos em `err` e
-o laço segue. Com `history`, as entradas vão para ~/.clojul_history.
+o laço segue. Com `history`, as entradas vão para ~/.lia_history.
 """
 function repl(input::IO=stdin, out::IO=stdout; err::IO=out, prompt::Bool=true,
               history::Bool=false, env::CEnv=user_env())
@@ -103,7 +103,7 @@ function repl(input::IO=stdin, out::IO=stdout; err::IO=out, prompt::Bool=true,
     buf = ""
     while true
         if prompt
-            print(out, isempty(buf) ? "clojul> " : "   ...> ")
+            print(out, isempty(buf) ? "lia> " : "   ...> ")
             flush(out)
         end
         if eof(input)
@@ -176,15 +176,15 @@ function repl_tty(; history::Bool=true, env::CEnv=user_env())
     term = REPL.Terminals.TTYTerminal(get(ENV, "TERM", "dumb"), stdin, stdout, stderr)
     hp = REPL.REPLHistoryProvider(Dict{Symbol,Any}())
     entries = history ? _load_history() : String[]
-    prompt = REPL.LineEdit.Prompt("clojul> ";
+    prompt = REPL.LineEdit.Prompt("lia> ";
         prompt_prefix="\e[32m", prompt_suffix="\e[0m",
         complete=LiaCompletions(),
         on_enter=s -> input_complete(REPL.LineEdit.input_string(s)))
     prompt.hist = hp
-    hp.mode_mapping[:clojul] = prompt
+    hp.mode_mapping[:lia] = prompt
     prompt.keymap_dict = REPL.LineEdit.keymap(Dict{Any,Any}[
         REPL.LineEdit.history_keymap, REPL.LineEdit.default_keymap, REPL.LineEdit.escape_defaults])
-    _remember!(e) = push!(hp.history, REPL.HistEntry(:clojul, REPL.now(REPL.UTC), e, 0))
+    _remember!(e) = push!(hp.history, REPL.HistEntry(:lia, REPL.now(REPL.UTC), e, 0))
     foreach(_remember!, entries)
     REPL.history_reset_state(hp)
     interface = REPL.LineEdit.ModalInterface([prompt])
@@ -212,21 +212,21 @@ function repl_tty(; history::Bool=true, env::CEnv=user_env())
     nothing
 end
 
-"REPL de `clojul` sem argumentos: com edição de linha em terminal, simples em pipe."
+"REPL de `lia` sem argumentos: com edição de linha em terminal, simples em pipe."
 function _interactive_repl()
     if stdin isa Base.TTY && stdout isa Base.TTY
         try
             return repl_tty()
         catch e
             e isa InterruptException && rethrow()
-            println(stderr, "clojul: edição de linha indisponível (", sprint(showerror, e), "); usando REPL simples")
+            println(stderr, "lia: edição de linha indisponível (", sprint(showerror, e), "); usando REPL simples")
         end
     end
     repl(stdin, stdout; history=true)
 end
 
 const USAGE = """
-uso: clojul [opções] [arquivo.lisp [args...]]
+uso: lia [opções] [arquivo.lisp [args...]]
   (sem argumentos)   inicia o REPL (Tab completa \\alpha em α)
   arquivo.lisp       executa o arquivo
   -e EXPR            avalia EXPR e imprime o resultado
@@ -234,7 +234,7 @@ uso: clojul [opções] [arquivo.lisp [args...]]
   -h, --help         esta ajuda
 """
 
-"Ponto de entrada de `clojul`; devolve o código de saída."
+"Ponto de entrada de `lia`; devolve o código de saída."
 function main(args::AbstractVector{<:AbstractString}=ARGS)
     isempty(args) && (_interactive_repl(); return 0)
     a = args[1]
@@ -243,7 +243,7 @@ function main(args::AbstractVector{<:AbstractString}=ARGS)
         print(USAGE)
         return 0
     elseif a == "-e"
-        length(args) >= 2 || (println(stderr, "clojul: -e precisa de uma expressão"); return 2)
+        length(args) >= 2 || (println(stderr, "lia: -e precisa de uma expressão"); return 2)
         try
             r = PosReader(IOBuffer(args[2]))
             while (f = read_form(r; eof_error=false, eof_value=EOF_MARK)) !== EOF_MARK
@@ -256,12 +256,12 @@ function main(args::AbstractVector{<:AbstractString}=ARGS)
         end
         return 0
     elseif a == "-i"
-        length(args) >= 2 || (println(stderr, "clojul: -i precisa de um arquivo"); return 2)
+        length(args) >= 2 || (println(stderr, "lia: -i precisa de um arquivo"); return 2)
         ok = load_file(args[2], env)
         _interactive_repl()
         return ok ? 0 : 1
     elseif startswith(a, "-")
-        println(stderr, "clojul: opção desconhecida: ", a); print(stderr, USAGE)
+        println(stderr, "lia: opção desconhecida: ", a); print(stderr, USAGE)
         return 2
     end
     _set_var!(env, Symbol("*command-line-args*"), String.(args[2:end]))
