@@ -20,6 +20,7 @@ using Lia
     include("interop_forms_test.jl")
     include("modules_test.jl")
     include("modules_edge_test.jl")
+    include("modules_user_test.jl")
     include("declaim_test.jl")
     include("declaim_edge_test.jl")
     include("decl_inference_test.jl")
