@@ -56,7 +56,7 @@ end
             write(joinpath(tmp, "a.lisp"), "(load \"b\")")
             write(joinpath(tmp, "b.lisp"), "(load \"a\")")
             @test_throws Lia.FileError compile_lisp(joinpath(tmp, "a.lisp"))
-            write(joinpath(tmp, "c.lisp"), "(load \"nao-existe\")")
+            write(joinpath(tmp, "c.lisp"), "(load \"nonexistent\")")
             @test_throws Lia.FileError compile_lisp(joinpath(tmp, "c.lisp"))
             @test_throws CompileError compile_lisp(joinpath(tmp, "nada.lisp"))
             @test Lia.compile_main(String[]) == 2

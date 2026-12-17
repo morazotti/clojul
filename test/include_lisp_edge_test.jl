@@ -49,7 +49,7 @@ using Lia
             w("circ/p.lisp", "(load \"q\")\n")
             w("circ/q.lisp", "(load \"p\")\n")
             @test_throws Lia.CompileError inc(host(), joinpath(tmp, "circ", "p"))
-            w("aus.lisp", "(load \"nao-existe\")\n")
+            w("aus.lisp", "(load \"nonexistent\")\n")
             err = try inc(host(), joinpath(tmp, "aus.lisp")) catch e e end
             @test err isa Lia.CompileError
         end

@@ -123,5 +123,5 @@ end
     @test ev("(coerce #() '(vector double-float))") isa Vector{Float64}
     @test_throws InexactError ev("(coerce #(1.5 2.5) '(vector fixnum))")
     @test ev("(coerce 1 'double-float)") === 1.0
-    @test_throws ArgumentError ev("(coerce 3 '(nao-existe double-float))")
+    @test_throws ArgumentError ev("(coerce 3 '(nonexistent double-float))")
 end
