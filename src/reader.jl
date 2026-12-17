@@ -280,6 +280,7 @@ function _read_string!(r::PosReader)
             e === nothing && throw(ReaderError("EOF dentro de string (aberta aqui)", line, col))
             if e == 'u'
                 hex = String([something(_next!(r), ' ') for _ in 1:4])
+                hex = replace(hex, '"' => '?')
                 n = tryparse(UInt32, hex; base=16)
                 n === nothing && _err(r, "escape \\u inválido: \\u$hex")
                 write(buf, Char(n))
@@ -327,15 +328,20 @@ const FLOAT_RE = r"^[+-]?(\d+\.\d*|\.\d+|\d+)([eE][+-]?\d+)?$"
 const FLOAT32_RE = r"^[+-]?(\d+\.?\d*|\.\d+)f[+-]?\d+$"
 
 # Número ou nothing (então o token é um símbolo, como `1+` ou `-`).
-function _parse_number(tok::String)
+function _parse_number(tok::String, line=0, col=0)
     if occursin(INT_RE, tok)
         return something(tryparse(Int, tok), parse(BigInt, tok))
     elseif occursin(FLOAT32_RE, tok)
-        return parse(Float32, replace(tok, 'f' => 'e'))
+        return _finite(tryparse(Float32, replace(tok, 'f' => 'e')), tok, line, col)
     elseif occursin(FLOAT_RE, tok) && any(c -> c in ".eE", tok)
-        return parse(Float64, tok)
+        return _finite(tryparse(Float64, tok), tok, line, col)
     end
     nothing
+end
+
+function _finite(x, tok, line, col)
+    (x === nothing || isinf(x)) && throw(ReaderError("número fora do intervalo: $tok", line, col))
+    x
 end
 
 _list(args...) = Expr(:list, args...)
@@ -357,7 +363,7 @@ function _read_atom!(r::PosReader)
     isempty(tok) && throw(ReaderError("caractere inesperado '$(_next!(r))'", line, col))
     c = tok[1]
     if _isdig(c) || (length(tok) > 1 && c in "+-." && (_isdig(tok[2]) || (tok[2] == '.' && length(tok) > 2 && _isdig(tok[3]))))
-        n = _parse_number(tok)
+        n = _parse_number(tok, line, col)
         n === nothing || return n
     end
     tok == "nil" && return nothing
