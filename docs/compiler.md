@@ -224,3 +224,12 @@ forms; what it returns is compiled in place of the call.
 - `(+)` with no arguments fails: Julia has no `+()`.
 - `,@` accepts a value that is not a list (`,@5` becomes the element `5`).
 - `(map)` with no arguments leaks Julia's `MethodError` instead of `CompileError`.
+
+## defgeneric e defmethod
+
+`(defmethod area ((s circle)) ...)` vira o método Julia `area(s::Circle)`; o despacho é o múltiplo do Julia. Só os parâmetros obrigatórios se especializam: `(defmethod f ((x fixnum) (y string) z) ...)` → `f(x::Int, y::String, z)`.
+
+- Especializador: tipo CL (`fixnum`, `(vector double-float)`), `t`→`Any`, `nil`→`Nothing`; nome de usuário em minúsculas vira CamelCase (`circle`→`Circle`, `my-shape`→`MyShape`); `Foo`/`Mod:Foo` passam direto.
+- `(defgeneric nome (params) [doc])` é opcional: só declara a função (`function nome end`).
+- Método ausente dá `MethodError` do Julia.
+- Fora da v1: `(eql x)`, qualificadores `:before/:after/:around`, `call-next-method`, `defclass`.

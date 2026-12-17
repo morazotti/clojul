@@ -391,6 +391,58 @@ _strip_doc(body) = length(body) > 1 && body[1] isa AbstractString ? body[2:end] 
     Expr(:function, Expr(:call, kebab_to_snake(name), params...), b)
 end
 
+# Especializador de defmethod: tipo CL (fixnum, (vector double-float)), t→Any,
+# nil→Nothing; nome de usuário em minúsculas vira CamelCase (circle→Circle).
+function _specializer(s)
+    s === nothing && return :Nothing
+    if s isa Symbol && _type_key(s) === nothing && s !== :t && !isuppercase(first(String(s)))
+        return Symbol(join(uppercasefirst.(split(String(kebab_to_snake(s)), '_'))))
+    end
+    _islist(s) && _head(s) === :eql &&
+        throw(CompileError("defmethod: especializador (eql ...) não suportado"))
+    julia_type(s)
+end
+
+# (defgeneric area (shape) [docstring]): declara a função genérica; opcional
+@special "defgeneric" a e begin
+    _arity("defgeneric", a, 2, typemax(Int))
+    name = a[1]
+    name isa Symbol || throw(CompileError("defgeneric: nome inválido $(print_str(name))"))
+    _islist(a[2]) || throw(CompileError("defgeneric: lista de parâmetros esperada"))
+    push!(e.globals, kebab_to_snake(name))
+    Expr(:block, Expr(:function, kebab_to_snake(name)), QuoteNode(name))
+end
+
+# (defmethod area ((s circle) (k fixnum) other) ...): obrigatórios especializados
+@special "defmethod" a e begin
+    _arity("defmethod", a, 2, typemax(Int))
+    name = a[1]
+    name isa Symbol || throw(CompileError("defmethod: nome inválido $(print_str(name))"))
+    a[2] isa Symbol && startswith(String(a[2]), ":") &&
+        throw(CompileError("defmethod: qualificadores (:before/:after/:around) não suportados"))
+    ll = a[2]
+    _islist(ll) || throw(CompileError("defmethod: lista de parâmetros esperada, veio $(print_str(ll))"))
+    spec = Dict{Symbol,Any}()
+    plain = Any[]
+    req = true
+    for p in ll.args
+        p isa Symbol && startswith(String(p), "&") && (req = false)
+        if req && _islist(p) && _head(p) !== :(::)
+            length(p.args) == 2 && p.args[1] isa Symbol ||
+                throw(CompileError("defmethod: parâmetro especializado inválido $(print_str(p))"))
+            spec[kebab_to_snake(p.args[1])] = _specializer(p.args[2])
+            push!(plain, p.args[1])
+        else
+            push!(plain, p)
+        end
+    end
+    decls, body = parse_declarations(_strip_doc(a[3:end]))
+    decls = merge(decls, spec)   # o especializador vence o declare
+    params, names = _lambda_list(Expr(:list, plain...), e, decls)
+    push!(e.globals, kebab_to_snake(name))
+    Expr(:function, Expr(:call, kebab_to_snake(name), params...), _body_or_nil(body, _bind(e, names)))
+end
+
 # tipos do ftype nos parâmetros obrigatórios, em ordem (param => tipo)
 function _ftype_decls(ll, argts)
     d = Dict{Symbol,Any}()
