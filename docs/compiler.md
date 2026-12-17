@@ -10,7 +10,7 @@ no mesmo espaço de nomes, sem `funcall`) com escopo léxico, o do Julia.
 > (`tuple`, `push!`, `+`...). Fora do escopo: escopo dinâmico, restarts, `values`.
 
 ```julia
-using Clojul
+using Lia
 
 env = new_env()                          # módulo novo, sem macros nem globais
 eval_string("(defun dobro (x) (* 2 x)) (dobro 21)", env)   # => 42

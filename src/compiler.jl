@@ -172,7 +172,7 @@ function macroexpand_form(form, env::CEnv)
 end
 
 _macrocall(f, args, env) =
-    Expr(:macrocall, f, LineNumberNode(0, :clojul), (compile_form(a, env) for a in args)...)
+    Expr(:macrocall, f, LineNumberNode(0, :lia), (compile_form(a, env) for a in args)...)
 
 function _keyword_get(k::QuoteNode, args, env)
     1 <= length(args) <= 2 || throw(CompileError("(:$(k.value) mapa [default]): 1 ou 2 argumentos"))

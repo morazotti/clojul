@@ -6,10 +6,10 @@ vetores ou mapas persistentes.
 
 > Estado: na migração para Common Lisp só o reader e o modelo de dados estão
 > ativos. O analyzer, o emitter, o core e o REPL ainda são os da versão Clojure e
-> não são carregados por `using Clojul` até as próximas etapas.
+> não são carregados por `using Lia` até as próximas etapas.
 
 ```julia
-using Clojul
+using Lia
 
 read_string("(+ 1 2)")     # a primeira forma do texto
 read_all("1 2 3")          # todas as formas, num vetor

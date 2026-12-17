@@ -1,6 +1,6 @@
 # Arquitetura
 
-O clojul compila Clojure para código Julia. O caminho de uma forma, do texto
+O lia compila Clojure para código Julia. O caminho de uma forma, do texto
 ao valor:
 
 ```
@@ -8,7 +8,7 @@ texto ──reader──▶ forma ──compiler──▶ Expr (Julia) ──eva
 ```
 
 Cada etapa é uma função pura sobre dados da etapa anterior, e cada uma pode ser
-chamada sozinha pela API Julia (`using Clojul`).
+chamada sozinha pela API Julia (`using Lia`).
 
 | Etapa    | Arquivo          | Entrada → saída                  | API principal |
 |----------|------------------|----------------------------------|---------------|
@@ -63,7 +63,7 @@ Converte a AST em um `Expr` do Julia, pronto para `eval`; não gera texto.
 ## Namespaces e eval
 
 `src/namespace.jl` junta as etapas. Cada namespace é um **módulo Julia** (sem
-`Base`) mais o seu `Env`. Ao criar um namespace, o clojul instala nele as
+`Base`) mais o seu `Env`. Ao criar um namespace, o lia instala nele as
 funções nativas e compila `src/core.cljl`. `eval_string` roda o caminho completo
 no namespace corrente; `compile_string` para no `Expr` (devolve um vetor, um
 elemento por forma lida).
@@ -77,7 +77,7 @@ elemento por forma lida).
 | `src/fastpaths.jl` | `range`, `map`, `filter`, `reduce`, `into`, `count` nativos e tipo-estáveis |
 | `src/core.cljl` | o resto de `clojure.core`, em Clojure (`defn`, `when`, `cond`, `->`...) |
 | `src/loader.jl` | `load_file`, `load_string` (uma forma de topo por vez), `find_source` (`.lisp`) |
-| `src/repl.jl` | REPL (Tab LaTeX), `main` (usado por `bin/clojul`) |
+| `src/repl.jl` | REPL (Tab LaTeX), `main` (usado por `bin/lia`) |
 
 **Estruturas de dados.** Imutáveis por cópia na escrita: cada operação devolve
 uma coleção nova. O acesso passa por funções (`conj`, `assoc`, `get`...), então a

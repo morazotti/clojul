@@ -1,8 +1,8 @@
-using Clojul
+using Lia
 
 @testset "compiler: bordas" begin
-    ev(src) = Clojul.eval_string(src)
-    CE = Clojul.CompileError
+    ev(src) = Lia.eval_string(src)
+    CE = Lia.CompileError
 
     @testset "aridade e forma inválida" begin
         for src in ["(lambda)", "(if)", "(if 1 2 3 4)", "(let)", "(defun)", "(defun f)",
@@ -51,8 +51,8 @@ using Clojul
     end
 
     @testset "setf em globais, closures e escopos" begin
-        env = Clojul.new_env()
-        e(s) = Clojul.eval_string(s, env)
+        env = Lia.new_env()
+        e(s) = Lia.eval_string(s, env)
         e("(defvar *g* 1)")
         @test e("(let ((f (lambda () (setf *g* 7)))) (f) *g*)") == 7
         @test e("(let ((x 2)) (setf *g* x) *g*)") == 2
@@ -78,16 +78,16 @@ using Clojul
         @test ev("(let ((n 0)) (dolist (x nil) (setf n 1)) n)") == 0
         @test ev("(let ((s 0)) (dolist (x #(1 2 3)) (setf s (+ s x))) s)") == 6
         # captura por iteração, também aninhada
-        env = Clojul.new_env()
-        Clojul.eval_string("(defparameter *fs* (make-hash-table))", env)
-        Clojul.eval_string("(dotimes (i 2) (dotimes (j 2) (setf (gethash (+ (* 10 i) j) *fs*) (lambda () (+ (* 10 i) j)))))", env)
-        fs = Clojul.eval_string("*fs*", env)
+        env = Lia.new_env()
+        Lia.eval_string("(defparameter *fs* (make-hash-table))", env)
+        Lia.eval_string("(dotimes (i 2) (dotimes (j 2) (setf (gethash (+ (* 10 i) j) *fs*) (lambda () (+ (* 10 i) j)))))", env)
+        fs = Lia.eval_string("*fs*", env)
         @test sort!([(k, f()) for (k, f) in fs]) == [(0, 0), (1, 1), (10, 10), (11, 11)]
     end
 
     @testset "macros: bordas" begin
-        env = Clojul.new_env()
-        e(s) = Clojul.eval_string(s, env)
+        env = Lia.new_env()
+        e(s) = Lia.eval_string(s, env)
         e("(defmacro m-erra (x) (error \"boom\"))")   # erro só na expansão
         @test_throws Exception e("(m-erra 1)")
         e("(defmacro m2 (a b) a)")

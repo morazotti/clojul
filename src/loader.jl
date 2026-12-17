@@ -55,7 +55,7 @@ Executa o arquivo forma a forma em `env`. Em erro, imprime `arquivo:linha:coluna
 (leitura) ou `arquivo:linha` (início da forma) em `err`, para e devolve `false`.
 """
 function load_file(path::AbstractString, env::CEnv=new_env(); err::IO=stderr)
-    isfile(path) || (println(err, "clojul: arquivo não encontrado: ", path); return false)
+    isfile(path) || (println(err, "lia: arquivo não encontrado: ", path); return false)
     r = PosReader(IOBuffer(read(path, String)))
     while true
         line = r.line

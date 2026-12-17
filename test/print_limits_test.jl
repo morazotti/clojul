@@ -1,19 +1,19 @@
 using Test
-using Clojul
+using Lia
 
 # avalia no REPL (com *print-length* padrão 100) ou como script (nil)
 function _pl_repl(input)
-    Clojul.reset_namespaces!()
+    Lia.reset_namespaces!()
     out = IOBuffer()
-    Clojul.repl(IOBuffer(input), out; prompt=false)
+    Lia.repl(IOBuffer(input), out; prompt=false)
     String(take!(out))
 end
 function _pl_eval(src)
-    Clojul.reset_namespaces!()
-    ns = Clojul.current_ns()
+    Lia.reset_namespaces!()
+    ns = Lia.current_ns()
     r = nothing
-    for f in Clojul.read_all(src)
-        r = Clojul.eval_form(f, ns)
+    for f in Lia.read_all(src)
+        r = Lia.eval_form(f, ns)
     end
     r
 end
@@ -47,8 +47,8 @@ _pl(src) = print_str(_pl_eval(src))
     end
     @testset "set! devolve o valor e valida" begin
         @test _pl_eval("(set! *print-length* 5)") == 5
-        @test_throws Clojul.AnalyzerError _pl_eval("(set! nao-existe 1)")
-        @test_throws Clojul.AnalyzerError _pl_eval("(let [x 1] (set! x 2))")
+        @test_throws Lia.AnalyzerError _pl_eval("(set! nao-existe 1)")
+        @test_throws Lia.AnalyzerError _pl_eval("(let [x 1] (set! x 2))")
     end
     @testset "REPL" begin
         out = _pl_repl("(range 150)\n")
@@ -63,35 +63,35 @@ _pl(src) = print_str(_pl_eval(src))
         @test Base.count(' ', out) == 100
     end
     @testset "-e e scripts seguem nil" begin
-        Clojul.reset_namespaces!()
+        Lia.reset_namespaces!()
         @test _pl("(range 120)") |> s -> !occursin("...", s)
     end
 end
 
 @testset "print limits: bordas" begin
     @testset "consome no máximo limite+1 elementos" begin
-        Clojul.reset_namespaces!()
-        ns = Clojul.current_ns()
+        Lia.reset_namespaces!()
+        ns = Lia.current_ns()
         calls = Ref(0)
         Core.eval(ns.mod, Expr(:global, Expr(:(=), :tick, x -> (calls[] += 1; x))))
-        push!(ns.env.globals, Clojul.Sym("tick"))
-        Clojul.eval_form(Clojul.read_all("(set! *print-length* 5)")[1], ns)
-        r = Clojul.eval_form(Clojul.read_all("(map tick (range 100000000))")[1], ns)
+        push!(ns.env.globals, Lia.Sym("tick"))
+        Lia.eval_form(Lia.read_all("(set! *print-length* 5)")[1], ns)
+        r = Lia.eval_form(Lia.read_all("(map tick (range 100000000))")[1], ns)
         @test print_str(r) == "(0 1 2 3 4 ...)"
         @test calls[] <= 6
         calls[] = 0
-        r = Clojul.eval_form(Clojul.read_all("(map tick (range 100000000))")[1], ns)
-        Clojul.eval_form(Clojul.read_all("(set! *print-length* 0)")[1], ns)
+        r = Lia.eval_form(Lia.read_all("(map tick (range 100000000))")[1], ns)
+        Lia.eval_form(Lia.read_all("(set! *print-length* 0)")[1], ns)
         @test print_str(r) == "(...)"
         @test calls[] <= 1
     end
     @testset "println e str respeitam os limites" begin
         function _out(src)
-            Clojul.reset_namespaces!()
-            ns = Clojul.current_ns()
+            Lia.reset_namespaces!()
+            ns = Lia.current_ns()
             io = IOBuffer()
             redirect_stdout(io) do
-                for f in Clojul.read_all(src); Clojul.eval_form(f, ns); end
+                for f in Lia.read_all(src); Lia.eval_form(f, ns); end
             end
             String(take!(io))
         end
@@ -115,13 +115,13 @@ end
         @test _pl("(set! *print-level* 0) :k") == ":k"
     end
     @testset "set! em outro namespace e reset" begin
-        Clojul.reset_namespaces!()
-        ns = Clojul.current_ns()
-        for f in Clojul.read_all("(set! *print-length* 1)"); Clojul.eval_form(f, ns); end
-        Clojul.reset_namespaces!()
+        Lia.reset_namespaces!()
+        ns = Lia.current_ns()
+        for f in Lia.read_all("(set! *print-length* 1)"); Lia.eval_form(f, ns); end
+        Lia.reset_namespaces!()
         @test _pl("[1 2 3]") == "[1 2 3]"
-        @test_throws Clojul.AnalyzerError _pl_eval("(set! *print-length*)")
-        @test_throws Clojul.AnalyzerError _pl_eval("(set! 1 2)")
+        @test_throws Lia.AnalyzerError _pl_eval("(set! *print-length*)")
+        @test_throws Lia.AnalyzerError _pl_eval("(set! 1 2)")
     end
     @testset "REPL restaura o padrão nil ao sair" begin
         _pl_repl("(range 3)\n")

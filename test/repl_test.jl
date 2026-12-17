@@ -1,9 +1,9 @@
 using Test
-using Clojul
+using Lia
 
 function _repl_run(input; env=new_env())
     out = IOBuffer()
-    Clojul.repl(IOBuffer(input), out; prompt=false, env)
+    Lia.repl(IOBuffer(input), out; prompt=false, env)
     String(take!(out))
 end
 
@@ -38,31 +38,31 @@ end
 
     # prompt
     out = IOBuffer()
-    Clojul.repl(IOBuffer("(+ 1\n2)\n"), out; env=new_env())
-    @test String(take!(out)) == "clojul> " * "   ...> " * "3\nclojul> \n"
+    Lia.repl(IOBuffer("(+ 1\n2)\n"), out; env=new_env())
+    @test String(take!(out)) == "lia> " * "   ...> " * "3\nlia> \n"
 end
 
 @testset "REPL: Tab LaTeX (latex_completions)" begin
-    @test Clojul.latex_completions("\\alpha") == (["α"], "\\alpha")
-    @test Clojul.latex_completions("(let ((\\beta") == (["β"], "\\beta")
-    @test Clojul.latex_completions("(* 2 \\pi") == (["π"], "\\pi")
-    @test Clojul.latex_completions("\\sum") == (["∑"], "\\sum")
-    @test Clojul.latex_completions("\\:smile:")[1] == ["😄"]
+    @test Lia.latex_completions("\\alpha") == (["α"], "\\alpha")
+    @test Lia.latex_completions("(let ((\\beta") == (["β"], "\\beta")
+    @test Lia.latex_completions("(* 2 \\pi") == (["π"], "\\pi")
+    @test Lia.latex_completions("\\sum") == (["∑"], "\\sum")
+    @test Lia.latex_completions("\\:smile:")[1] == ["😄"]
     # prefixo: lista os nomes
-    c, tok = Clojul.latex_completions("\\alph")
+    c, tok = Lia.latex_completions("\\alph")
     @test tok == "\\alph" && "\\alpha" in c && issorted(c)
     @test all(startswith("\\alph"), c)
     # sem barra, nome desconhecido ou fora do token
-    @test Clojul.latex_completions("alpha") == (String[], "")
-    @test Clojul.latex_completions("") == (String[], "")
-    @test Clojul.latex_completions("\\alpha ") == (String[], "")
-    @test Clojul.latex_completions("\\zzzzzz")[1] == String[]
-    @test Clojul.latex_completions("\"\\alpha")[1] == ["α"]      # dentro de string também
-    @test Clojul.latex_completions("a\\alpha\\beta") == (["β"], "\\beta")
+    @test Lia.latex_completions("alpha") == (String[], "")
+    @test Lia.latex_completions("") == (String[], "")
+    @test Lia.latex_completions("\\alpha ") == (String[], "")
+    @test Lia.latex_completions("\\zzzzzz")[1] == String[]
+    @test Lia.latex_completions("\"\\alpha")[1] == ["α"]      # dentro de string também
+    @test Lia.latex_completions("a\\alpha\\beta") == (["β"], "\\beta")
 end
 
-@testset "linha de comando (bin/clojul)" begin
-    bin = abspath(joinpath(@__DIR__, "..", "bin", "clojul"))
+@testset "linha de comando (bin/lia)" begin
+    bin = abspath(joinpath(@__DIR__, "..", "bin", "lia"))
     # devolve (código, stdout, stderr)
     function cap(args...)
         out = IOBuffer(); err = IOBuffer()
@@ -86,6 +86,6 @@ end
         rc, _, err = cap(bad)
         @test rc == 1 && occursin("b.lisp:1:", err)
         # -i: executa o arquivo e abre o REPL (stdin vazio -> sai)
-        @test cap("-i", p)[1:2] == (0, "10\nclojul> \n")
+        @test cap("-i", p)[1:2] == (0, "10\nlia> \n")
     end
 end

@@ -1,6 +1,6 @@
 using Test
-using Clojul
-using Clojul: read_string, read_all, ReaderError, print_str, kebab_to_snake
+using Lia
+using Lia: read_string, read_all, ReaderError, print_str, kebab_to_snake
 
 const rs = read_string
 L(args...) = Expr(:list, args...)
@@ -134,8 +134,8 @@ L(args...) = Expr(:list, args...)
         e = try rs("(a\n  (b"); catch e; e end
         @test e isa ReaderError && e.line == 2
         io = IOBuffer("a b")
-        @test Clojul.read_form(io) === :a
-        @test Clojul.read_form(io) === :b
+        @test Lia.read_form(io) === :a
+        @test Lia.read_form(io) === :b
     end
 
     @testset "print_str e kebab" begin

@@ -1,6 +1,6 @@
 # Core científico (Prelude): sequências em Vector, arrays, hash tables, format.
 using Test
-using Clojul
+using Lia
 
 @testset "core" begin
     ev(s, env=new_env()) = eval_string(s, env)

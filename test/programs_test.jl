@@ -1,11 +1,11 @@
-using Clojul
+using Lia
 
 # Executa test/programs/NOME.lisp num ambiente limpo e devolve o que foi
 # impresso em stdout; cada programa é comparado com NOME.out.
 function run_program(path)
     mktemp() do p, io
         redirect_stdout(io) do
-            @test Clojul.load_file(path, Clojul.new_env())
+            @test Lia.load_file(path, Lia.new_env())
         end
         flush(io)
         read(p, String)
@@ -26,7 +26,7 @@ end
     # dois ambientes não compartilham definições de usuário
     @testset "isolamento entre execuções" begin
         run_program(joinpath(dir, "fatorial.lisp"))
-        env = Clojul.new_env()
-        @test_throws UndefVarError Clojul.eval_string("(fat 3)", env)
+        env = Lia.new_env()
+        @test_throws UndefVarError Lia.eval_string("(fat 3)", env)
     end
 end

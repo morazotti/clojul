@@ -1,7 +1,7 @@
-# clojul
+# Lia
 ![a](logo.webp)
 Clojure sobre o motor de Julia, da mesma maneira que Clojure roda na JVM e
-ClojureScript roda sobre JS. O clojul é um **compilador de Clojure para código
+ClojureScript roda sobre JS. A Lia é um **compilador de Clojure para código
 Julia**: lê o texto Clojure, converte em expressões Julia e deixa o Julia
 compilá-las e executá-las.
 
@@ -14,7 +14,7 @@ compilá-las e executá-las.
 - `.cljc`: código compartilhado; use `#?(:cljl ... :default ...)` para ramos próprios.
 - `.clj`: ainda aceito, com aviso na CLI.
 
-Busca por nome de namespace: `.lisp` (`Clojul.find_source`).
+Busca por nome de namespace: `.lisp` (`Lia.find_source`).
 
 ## Instalação
 
@@ -22,13 +22,13 @@ Requisitos: [Julia](https://julialang.org/downloads/) (testado com a 1.13).
 Não há outras dependências, nem JVM.
 
 ```
-git clone <este repositório> clojul
-cd clojul
+git clone <este repositório> lia
+cd lia
 julia --project -e 'using Pkg; Pkg.test()'    # opcional: roda a suíte de testes
 ```
 
-Para usar `clojul` de qualquer pasta, ponha `bin/` no `PATH` (ou faça um link
-simbólico de `bin/clojul`):
+Para usar `lia` de qualquer pasta, ponha `bin/` no `PATH` (ou faça um link
+simbólico de `bin/lia`):
 
 ```
 export PATH="$PWD/bin:$PATH"
@@ -39,10 +39,10 @@ A primeira execução compila o pacote e demora alguns segundos.
 ## Uso
 
 ```
-bin/clojul                 # REPL (entrada multi-linha, histórico em ~/.clojul_history, *1 *2 *3 *e)
-bin/clojul arquivo.lisp    # executa o arquivo (erros: arquivo:linha[:coluna])
-bin/clojul -e '(+ 1 2)'    # avalia uma expressão
-bin/clojul -i arquivo.lisp # executa e entra no REPL
+bin/lia                 # REPL (entrada multi-linha, histórico em ~/.lia_history, *1 *2 *3 *e)
+bin/lia arquivo.lisp    # executa o arquivo (erros: arquivo:linha[:coluna])
+bin/lia -e '(+ 1 2)'    # avalia uma expressão
+bin/lia -i arquivo.lisp # executa e entra no REPL
 ```
 
 Sai com `:quit`, `(exit)` ou Ctrl-D. Em terminal o REPL já traz edição de
@@ -62,7 +62,7 @@ Um exemplo completo. Salve como `fatorial.lisp`:
 ```
 
 ```
-$ bin/clojul fatorial.lisp
+$ bin/lia fatorial.lisp
 3628800
 20
 ```
@@ -81,7 +81,7 @@ user=> (mapv dobro [1 2 3])
 ### Usando como biblioteca Julia
 
 ```julia
-using Clojul
+using Lia
 eval_string("(+ 1 2)")              # => 3
 read_string("(+ 1 2)")              # => a forma (+ 1 2), como dado
 compile_string("(+ 1 2)")           # => o código Julia gerado (um vetor de Expr)
@@ -104,7 +104,7 @@ Dentro:
 - **clojure.core mínimo**: `defn`, `when`, `cond`, `->`, `->>`, `and`, `or`,
   `map`, `filter`, `reduce`, `into`, `range`, `take`, `group-by`, `assoc-in`,
   `update`... A parte nativa está em Julia; o resto é escrito em Clojure
-  (`src/core.cljl`) e compilado pelo próprio clojul.
+  (`src/core.cljl`) e compilado pelo próprio lia.
 - **Namespaces** simples: `ns`, `in-ns`, um módulo Julia por namespace.
 - **REPL** e linha de comando.
 
@@ -135,7 +135,7 @@ Fica fora do MVP (hoje dá erro de símbolo não resolvido ou de compilação):
 |---------|----------|
 | `src/` | o compilador e o runtime (veja a arquitetura) |
 | `src/core.cljl` | `clojure.core` escrito em Clojure |
-| `bin/clojul` | o executável |
+| `bin/lia` | o executável |
 | `test/` | testes (`Pkg.test()`) |
 | `test/programs/` | programas de exemplo em Common Lisp (`.lisp`), cada um com a saída esperada (`.out`); rodam com `load_file` |
 | `bench/` | benchmarks |

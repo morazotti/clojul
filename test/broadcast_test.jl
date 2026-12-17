@@ -1,8 +1,8 @@
-using Clojul
+using Lia
 
 @testset "broadcasting" begin
-    ev(src) = Clojul.eval_string(src)
-    cmp(src) = Clojul.compile_form(read_string(src), Clojul.new_env())
+    ev(src) = Lia.eval_string(src)
+    cmp(src) = Lia.compile_form(read_string(src), Lia.new_env())
 
     @testset "forma do Expr" begin
         @test cmp("(mapv + a b)") == Expr(:., :+, Expr(:tuple, :a, :b))
@@ -25,9 +25,9 @@ using Clojul
 
     @testset "erros" begin
         @test_throws DimensionMismatch ev("(mapv + #(1 2) #(1 2 3))")
-        @test_throws Clojul.CompileError ev("(map 'list + #(1))")
-        @test_throws Clojul.CompileError ev("(mapv +)")
-        @test_throws Clojul.CompileError ev("(map 'vector f)")
+        @test_throws Lia.CompileError ev("(map 'list + #(1))")
+        @test_throws Lia.CompileError ev("(mapv +)")
+        @test_throws Lia.CompileError ev("(map 'vector f)")
         @test ev("(map (lambda (x) (+ x 1)) #(1 2))") == [2, 3]
     end
 end

@@ -34,8 +34,8 @@ com `& resto`. O nome deve ser um símbolo simples.
 
 `macroexpand-1` expande uma vez; `macroexpand` repete até a cabeça da forma
 deixar de ser macro. Formas que não são chamadas de macro voltam como estão.
-Dos dois lados da API Julia, `Clojul.macroexpand_1(form, env)` e
-`Clojul.macroexpand(form, env)` fazem o mesmo.
+Dos dois lados da API Julia, `Lia.macroexpand_1(form, env)` e
+`Lia.macroexpand(form, env)` fazem o mesmo.
 
 ## syntax-quote (`` ` ``)
 
