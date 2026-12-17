@@ -439,6 +439,27 @@ end
     Expr(:call, fc, (compile_form(x, e) for x in a[2:end-1])..., Expr(:..., compile_form(a[end], e)))
 end
 
+# broadcasting: (mapv f a b) e (map 'vector f a b) -> f.(a, b) (Expr(:., f, tuple));
+# operadores viram Expr(:., :+, tuple), e chamadas aninhadas fundem no Julia.
+# Semântica do Julia: tamanhos incompatíveis -> DimensionMismatch.
+function _broadcast(name, a, e)
+    _arity(name, a, 2, typemax(Int))
+    fc = compile_form(a[1], e)
+    fc isa Symbol && (fc = get(OP_ALIASES, fc, fc))
+    Expr(:., fc, Expr(:tuple, (compile_form(x, e) for x in a[2:end])...))
+end
+@special "mapv" a e _broadcast("mapv", a, e)
+@special "map" a e begin
+    rt = isempty(a) ? nothing : a[1]
+    if rt isa Expr && rt.head === :quote
+        rt.args[1] === :vector && length(a) >= 3 || throw(CompileError(
+            "map: só (map 'vector f coll...) é suportado, veio $(print_str(rt))"))
+        _broadcast("map", a[2:end], e)
+    else  # (map f coll): o map do Julia
+        Expr(:call, :map, (compile_form(x, e) for x in a)...)
+    end
+end
+
 @special "make-hash-table" a e Expr(:call, _R(Base, :Dict))
 @special "gethash" a e begin
     _arity("gethash", a, 2, 3)

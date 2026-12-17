@@ -12,4 +12,6 @@ using Clojul
     include("compiler_edge_test.jl")
     include("core_test.jl")
     include("core_edge_test.jl")
+    include("broadcast_test.jl")
+    include("broadcast_edge_test.jl")
 end
