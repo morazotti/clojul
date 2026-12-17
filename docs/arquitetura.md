@@ -4,7 +4,7 @@ O clojul compila Clojure para código Julia. O caminho de uma forma, do texto
 ao valor:
 
 ```
-texto ──reader──▶ forma ──analyzer──▶ AST ──emitter──▶ Expr (Julia) ──eval──▶ valor
+texto ──reader──▶ forma ──compiler──▶ Expr (Julia) ──eval──▶ valor
 ```
 
 Cada etapa é uma função pura sobre dados da etapa anterior, e cada uma pode ser
@@ -13,18 +13,24 @@ chamada sozinha pela API Julia (`using Clojul`).
 | Etapa    | Arquivo          | Entrada → saída                  | API principal |
 |----------|------------------|----------------------------------|---------------|
 | Reader   | `src/reader.jl`  | texto → formas (dados)           | `read_string`, `read_all`, `read_form` |
-| Analyzer | `src/analyzer.jl`| forma → árvore de nós (AST)      | `analyze`, `macroexpand` |
-| Emitter  | `src/emitter.jl` | AST → `Expr` do Julia            | `emit`, `eval_form` |
+| Compiler | `src/compiler.jl`| forma → `Expr` do Julia, direto  | `compile_form`, `eval_form`, `eval_string`, `macroexpand_form` |
 
 ## Reader
 
 Lê texto Lisp e devolve **formas**: `Symbol`, `Vector`, `Dict`, `Expr` e valores
 comuns do Julia. Veja [reader.md](reader.md).
 
-> A descrição abaixo das demais etapas ainda é a da versão Clojure, em migração
-> para Common Lisp.
+## Compiler
 
-## Analyzer
+Converte a forma num `Expr` do Julia, sem árvore intermediária: formas
+especiais, macros (`defmacro`) e símbolos (kebab→snake) são tratados num passo
+só. O `let` do Julia dá o escopo léxico; só as temporárias do compilador usam
+`gensym`. Veja [compiler.md](compiler.md).
+
+> A descrição abaixo das demais etapas ainda é a da versão Clojure, em migração
+> para Common Lisp. As seções Analyzer e Emitter foram substituídas pelo Compiler.
+
+## Analyzer (versão Clojure, removido)
 
 Transforma a forma numa árvore de nós (`Const`, `LocalRef`, `VarRef`, `Def`,
 `If`, `Do`, `Let`, `Loop`, `Recur`, `Fn`, `Invoke`, e nós de vetor, mapa e set).
