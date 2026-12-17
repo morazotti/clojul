@@ -145,6 +145,7 @@ function _compile_list(x::Expr, env::CEnv)
     elseif f isa QuoteNode
         return _keyword_get(f, args, env)
     elseif f === :(::)
+        length(args) == 2 && return Expr(:(::), compile_form(args[1], env), julia_type(args[2]))
         return Expr(:(::), (compile_form(a, env) for a in args)...)
     end
     fc = compile_form(f, env)
@@ -185,19 +186,20 @@ end
 _body(forms, env) = isempty(forms) ? nothing : Expr(:block, (compile_form(f, env) for f in forms)...)
 
 # Parâmetro de lambda-list -> (Expr do parâmetro, nome introduzido)
-function _param(p, env)
+function _param(p, env, decls=Dict{Symbol,Any}())
     if p isa Symbol
-        return _sym(p), kebab_to_snake(p)
+        T = get(decls, kebab_to_snake(p), nothing)
+        return T === nothing ? _sym(p) : Expr(:(::), kebab_to_snake(p), T), kebab_to_snake(p)
     elseif _islist(p) && _head(p) === :(::)
         n = p.args[2]
         n isa Symbol || throw(CompileError("parâmetro inválido: $(print_str(p))"))
-        return Expr(:(::), kebab_to_snake(n), compile_form(p.args[3], env)), kebab_to_snake(n)
+        return Expr(:(::), kebab_to_snake(n), julia_type(p.args[3])), kebab_to_snake(n)
     end
     throw(CompileError("parâmetro inválido: $(print_str(p))"))
 end
 
 # (a b &optional (c 1) &rest r &key (k 2)) -> (lista de params Julia, nomes)
-function _lambda_list(ll, env)
+function _lambda_list(ll, env, decls=Dict{Symbol,Any}())
     _islist(ll) || throw(CompileError("lista de parâmetros esperada, veio $(print_str(ll))"))
     params, kws, names = Any[], Any[], Symbol[]
     mode = :req
@@ -207,7 +209,7 @@ function _lambda_list(ll, env)
         elseif p === Symbol("&key"); mode = :key; continue
         end
         if mode === :req
-            e, n = _param(p, env)
+            e, n = _param(p, env, decls)
             push!(params, e); push!(names, n)
         elseif mode === :rest
             e, n = _param(p, env)
@@ -216,7 +218,7 @@ function _lambda_list(ll, env)
             sym, init = p isa Symbol ? (p, nothing) :
                 (_islist(p) && length(p.args) in (1, 2)) ? (p.args[1], length(p.args) == 2 ? p.args[2] : nothing) :
                 throw(CompileError("parâmetro $(mode) inválido: $(print_str(p))"))
-            e, n = _param(sym, env)
+            e, n = _param(sym, env, decls)
             push!(names, n)
             kw = Expr(:kw, e, compile_form(init, env))
             push!(mode === :opt ? params : kws, kw)
@@ -236,7 +238,8 @@ function _lambda_list(ll, env)
 end
 
 function _lambda(ll, body, env)
-    params, names = _lambda_list(ll, env)
+    decls, body = parse_declarations(body)
+    params, names = _lambda_list(ll, env, decls)
     Expr(:function, Expr(:tuple, params...), _body_or_nil(body, _bind(env, names)))
 end
 _body_or_nil(forms, env) = isempty(forms) ? Expr(:block, nothing) : _body(forms, env)
@@ -306,6 +309,9 @@ function _cond(clauses, env)
 end
 @special "cond" a e _cond(a, e)
 
+# nome com a declaração de tipo, se houver: x ou x::T
+_typed(n, decls) = haskey(decls, n) ? Expr(:(::), n, decls[n]) : n
+
 # bindings de let: x | (x) | (x init)
 function _let_bindings(bs, who)
     _islist(bs) || throw(CompileError("($who ...): lista de bindings esperada"))
@@ -320,13 +326,14 @@ end
 @special "let*" a e begin
     _arity("let*", a, 1, typemax(Int))
     bs = _let_bindings(a[1], "let*")
+    decls, body = parse_declarations(a[2:end])
     env = e
     assigns = Any[]
     for (n, init) in bs
-        push!(assigns, Expr(:(=), kebab_to_snake(n), compile_form(init, env)))
+        push!(assigns, Expr(:(=), _typed(kebab_to_snake(n), decls), compile_form(init, env)))
         env = _bind(env, [kebab_to_snake(n)])
     end
-    Expr(:let, Expr(:block, assigns...), _body_or_nil(a[2:end], env))
+    Expr(:let, Expr(:block, assigns...), _body_or_nil(body, env))
 end
 
 # let é paralelo (como em CL): se um init menciona um nome ligado antes no mesmo
@@ -334,19 +341,26 @@ end
 @special "let" a e begin
     _arity("let", a, 1, typemax(Int))
     bs = _let_bindings(a[1], "let")
+    decls, body = parse_declarations(a[2:end])
     names = [kebab_to_snake(n) for (n, _) in bs]
     inits = [compile_form(i, e) for (_, i) in bs]
     benv = _bind(e, names)
-    body = _body_or_nil(a[2:end], benv)
+    body = _body_or_nil(body, benv)
     clash = any(i -> _mentions(bs[i][2], Set(first.(bs[1:i-1]))), 2:length(bs))
     if clash
         tmps = [_gensym(String(n)) for n in names]
-        inner = Expr(:let, Expr(:block, (Expr(:(=), n, t) for (n, t) in zip(names, tmps))...), body)
+        inner = Expr(:let, Expr(:block, (Expr(:(=), _typed(n, decls), t) for (n, t) in zip(names, tmps))...), body)
         Expr(:let, Expr(:block, (Expr(:(=), t, i) for (t, i) in zip(tmps, inits))...), Expr(:block, inner))
     else
-        Expr(:let, Expr(:block, (Expr(:(=), n, i) for (n, i) in zip(names, inits))...), body)
+        Expr(:let, Expr(:block, (Expr(:(=), _typed(n, decls), i) for (n, i) in zip(names, inits))...), body)
     end
 end
+
+@special "the" a e begin
+    _arity("the", a, 2)
+    Expr(:(::), compile_form(a[2], e), julia_type(a[1]))
+end
+@special "declare" a e throw(CompileError("declare só vale no início do corpo de defun/lambda/let"))
 
 @special "lambda" a e (_arity("lambda", a, 1, typemax(Int)); _lambda(a[1], a[2:end], e))
 
@@ -356,10 +370,11 @@ _strip_doc(body) = length(body) > 1 && body[1] isa AbstractString ? body[2:end] 
     _arity("defun", a, 2, typemax(Int))
     name = a[1]
     name isa Symbol || throw(CompileError("defun: nome inválido $(print_str(name))"))
-    params, names = _lambda_list(a[2], e)
+    decls, body = parse_declarations(_strip_doc(a[3:end]))
+    params, names = _lambda_list(a[2], e, decls)
     push!(e.globals, kebab_to_snake(name))
     Expr(:function, Expr(:call, kebab_to_snake(name), params...),
-         _body_or_nil(_strip_doc(a[3:end]), _bind(e, names)))
+         _body_or_nil(body, _bind(e, names)))
 end
 
 @special "defmacro" a e begin
