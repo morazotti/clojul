@@ -28,7 +28,7 @@ join_json(keys) = "[" * join(_json_str.(keys), ",") * "]"
 
 # resultados impressos pelo REPL: linhas que não são prompt
 _results(out) = [strip(l) for l in split(replace(out, "\r" => ""), "\n")
-                 if !isempty(strip(l)) && !occursin("lia> ", l) && !occursin("<<EXIT", l)]
+                 if !isempty(strip(l)) && !occursin("λia> ", l) && !occursin("<<EXIT", l)]
 
 @testset "REPL em TTY (REPL.LineEdit)" begin
     if _PYTHON === nothing
@@ -36,7 +36,7 @@ _results(out) = [strip(l) for l in split(replace(out, "\r" => ""), "\n")
     else
         @testset "avalia e sai com Ctrl-D (código 0)" begin
             out, code, _ = _tty_run(["(+ 1 2)\r", _CD])
-            @test occursin("lia> ", out)
+            @test occursin("λia> ", out)
             @test "3" in _results(out)
             @test code == 0
         end

@@ -23,7 +23,7 @@ def drain(secs, until=None):
                 return
             out += d
 
-drain(60, lambda o: b"lia> " in o)           # espera o primeiro prompt
+drain(60, lambda o: "λia> ".encode() in o)           # espera o primeiro prompt
 for k in keys:
     mark = len(out)
     os.write(fd, k.encode())

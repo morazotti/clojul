@@ -177,7 +177,7 @@ function repl_tty(; history::Bool=true, env::CEnv=user_env())
     term = REPL.Terminals.TTYTerminal(get(ENV, "TERM", "dumb"), stdin, stdout, stderr)
     hp = REPL.REPLHistoryProvider(Dict{Symbol,Any}())
     entries = history ? _load_history() : String[]
-    prompt = REPL.LineEdit.Prompt("lia> ";
+    prompt = REPL.LineEdit.Prompt("λia> ";
         prompt_prefix="\e[32m", prompt_suffix="\e[0m",
         complete=LiaCompletions(),
         on_enter=s -> input_complete(REPL.LineEdit.input_string(s)))

@@ -68,11 +68,11 @@ and subdirectories work: `(load "lib/util")`. It returns `true`.
 ## REPL
 
 ```
-lia> (defun dobro (x) (* 2 x))
+λia> (defun dobro (x) (* 2 x))
 dobro
-lia> (dobro 21)
+λia> (dobro 21)
 42
-lia> (+ 1
+λia> (+ 1
    ...>    2)
 3
 ```
