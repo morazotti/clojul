@@ -82,8 +82,10 @@ _load_history() = isfile(HISTORY_FILE) ? filter(!isempty, split(read(HISTORY_FIL
 
 function _save_history(hist)
     try
-        write(HISTORY_FILE, join(last(hist, 500), HISTORY_SEP))
-    catch
+        write(HISTORY_FILE, join(Base.last(hist, 500), HISTORY_SEP))
+    catch e
+        e isa InterruptException && rethrow()
+        @warn "não foi possível gravar o histórico" HISTORY_FILE exception=e
     end
 end
 
