@@ -68,11 +68,11 @@ and subdirectories work: `(load "lib/util")`. It returns `true`.
 ## REPL
 
 ```
-lia> (defun dobro (x) (* 2 x))
+λia> (defun dobro (x) (* 2 x))
 dobro
-lia> (dobro 21)
+λia> (dobro 21)
 42
-lia> (+ 1
+λia> (+ 1
    ...>    2)
 3
 ```
@@ -93,11 +93,11 @@ evaluating it**. It uses the session's environment, so functions and macros
 already defined are visible (a macro call shows up expanded).
 
 ```
-lia> (compile-form '(+ 1 2))
+λia> (compile-form '(+ 1 2))
 :(1 + 2)
-lia> (defmacro dobra (x) `(* 2 ,x))
+λia> (defmacro dobra (x) `(* 2 ,x))
 dobra
-lia> (compile-form '(dobra 4))
+λia> (compile-form '(dobra 4))
 :(2 * 4)
 ```
 
