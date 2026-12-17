@@ -14,6 +14,26 @@ Julia's, so the code runs at Julia speed and uses Julia's libraries.
 Requirements: [Julia](https://julialang.org/downloads/) (tested with 1.13).
 There are no other dependencies.
 
+### Installer (outside a checkout)
+
+Until Lia is in the Julia registry, `install.sh` installs it under a prefix
+(default `~/.local`): it clones the repository into `PREFIX/share/lia`, runs
+`Pkg.instantiate`/`precompile` and links `PREFIX/bin/lia`.
+
+```
+git clone git@github.com:morazotti/lia.jl.git && ./lia.jl/install.sh
+export PATH="$HOME/.local/bin:$PATH"     # if it is not there yet
+lia -e '(+ 1 2)'
+```
+
+Options: `--prefix DIR` (or `LIA_PREFIX`), `--repo URL_OR_PATH` (or `LIA_REPO`),
+`--ref REF` (branch/tag/commit; or `LIA_REF`). It needs `julia` (>= 1.10, set
+with `LIA_MIN_JULIA`) and `git`, runs from any directory, and running it again
+updates the installation. To remove it: `./install.sh --uninstall` (with the
+same `--prefix`).
+
+### From a checkout
+
 ```
 git clone git@github.com:morazotti/lia.jl.git lia
 cd lia
@@ -198,8 +218,10 @@ as in Common Lisp. See [docs/macros.md](docs/macros.md).
 - [docs/core.md](docs/core.md): scientific core functions (Vector/Matrix).
 - [docs/macros.md](docs/macros.md): `defmacro`, quasiquote and `gensym`.
 - [docs/julia-interop.md](docs/julia-interop.md): calling Julia: `Mod:name`, `import-julia`, keywords, conversions.
+- [docs/types.md](docs/types.md): types, `declare`/`the`/`declaim`, `defmethod`, `eql`, `defstruct`, type stability.
 - [docs/repl.md](docs/repl.md): loader, REPL and command line.
 - [docs/aot.md](docs/aot.md): `lia compile`, ahead-of-time `.jl` modules from `.lisp`.
+- [docs/startup.md](docs/startup.md): startup time, the precompile workload and `bench/startup_bench.sh`.
 
 ## Repository layout
 
