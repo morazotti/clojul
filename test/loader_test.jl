@@ -107,3 +107,19 @@ end
         @test isempty(Lia.LOADING)
     end
 end
+
+@testset "loader: compile-form no REPL" begin
+    env = new_env()
+    x = load_string("(compile-form '(+ 1 2))", env)
+    @test x isa Expr
+    @test Lia.print_str(x) == ":(1 + 2)"
+    # usa o env da sessão: macros já definidos
+    load_string("(defmacro dobra (x) `(* 2 ,x))", env)
+    @test Lia.print_str(load_string("(compile-form '(dobra 4))", env)) == ":(2 * 4)"
+    # não avalia
+    load_string("(defvar *n* 0)", env)
+    load_string("(compile-form '(setq *n* 5))", env)
+    @test load_string("*n*", env) == 0
+    @test_throws Lia.CompileError load_string("(compile-form '(if))", env)
+    @test_throws Lia.CompileError load_string("(compile-form)", env)
+end

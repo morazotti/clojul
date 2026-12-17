@@ -86,6 +86,26 @@ lia> (+ 1
   Ctrl-A/E/K/U/W, up/down and Ctrl-R. Ctrl-C discards the line.
 - **Without a terminal** (pipe, tests): a simple line-by-line loop, no editing.
 
+### Seeing the compiled Julia code: `compile-form`
+
+`(compile-form form)` returns the Julia `Expr` that `form` compiles to, **without
+evaluating it**. It uses the session's environment, so functions and macros
+already defined are visible (a macro call shows up expanded).
+
+```
+lia> (compile-form '(+ 1 2))
+:(1 + 2)
+lia> (defmacro dobra (x) `(* 2 ,x))
+dobra
+lia> (compile-form '(dobra 4))
+:(2 * 4)
+```
+
+The argument is evaluated, so a variable holding a form works too:
+`(defvar f '(* 2 3))` then `(compile-form f)`. An invalid form is a
+`CompileError`, like any other. See `compiler.md` for the Julia API
+(`compile_form`).
+
 ### Unicode symbols with Tab
 
 `\alpha` followed by Tab becomes `α`, as in Julia's REPL; the same goes for any

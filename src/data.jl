@@ -96,7 +96,7 @@ function print_str(io::IO, x::Expr)
         print(io, QUOTE_PREFIX[x.head])
         print_str(io, x.args[1])
     else
-        print(io, x)
+        show(io, x)   # código Julia: `:(1 + 2)`
     end
 end
 print_str(io::IO, x) = print(io, x)
