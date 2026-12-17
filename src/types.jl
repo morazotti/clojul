@@ -35,6 +35,7 @@ function julia_type(spec)
     if spec isa Symbol
         k = _type_key(spec)
         k === nothing || return TYPE_TABLE[k]
+        haskey(STRUCT_TYPES, kebab_to_snake(spec)) && return STRUCT_TYPES[kebab_to_snake(spec)]
         str = String(spec)
         isuppercase(first(str)) && return kebab_to_snake(spec)
         return _type_warn(spec)
@@ -102,3 +103,13 @@ function parse_declarations(forms)
     end
     decls, forms[i:end]
 end
+
+# ---- defstruct: registro dos tipos e acessores definidos -------------------
+
+# nome Lisp (snake) -> nome do tipo Julia (CamelCase); usado por julia_type
+# para aceitar (x::ponto) / (the ponto x) além de Ponto.
+const STRUCT_TYPES = Dict{Symbol,Symbol}()
+# acessor (snake) -> (campo, mutável?); usado por setf.
+const STRUCT_ACCESSORS = Dict{Symbol,Tuple{Symbol,Bool}}()
+# (módulo, tipo) -> assinatura, para recusar redefinição incompatível.
+const STRUCT_SIGS = Dict{Tuple{Module,Symbol},Any}()

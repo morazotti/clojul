@@ -140,6 +140,23 @@ and uses `Any`.
 checks, on a local it converts on assignment. A wrong type at call time is
 Julia's `MethodError`. `declaim` and `ftype` are not supported yet.
 
+### defstruct
+
+```lisp
+(defstruct ponto (x 0.0 :type double-float) y)
+(make-ponto :x 1.5 :y 2)   ; keywords; omitted slots take their default (nil)
+(ponto-x p)  (ponto-p p)
+```
+
+It defines a Julia `struct Ponto` (CamelCase of the name) with typed fields
+(slot `:type` goes through the type table), the constructor `make-NAME`, the
+accessors `NAME-SLOT` and the predicate `NAME-p`. The name works as a type:
+`(p::ponto ...)`, `(the ponto x)`. Options: `(:mutable t)` (makes `setf` of the
+accessors legal; a `:read-only t` slot stays constant), `(:conc-name prefix)`.
+`:include` is not supported. A wrong field type is Julia's `MethodError`.
+Julia cannot redefine a struct with a different shape in the same session:
+Lia raises a `CompileError` (restart the REPL); an identical redefinition is fine.
+
 ### setf
 
 Accepted places:
@@ -149,6 +166,7 @@ Accepted places:
 (setf (aref v 2) 9)                  ; v[2] = 9
 (setf (gethash :a table) 1)         ; table[:a] = 1
 (setf Mod:campo 3)                   ; qualified field
+(setf (ponto-x p) 1.0)               ; struct accessor (mutable only)
 ```
 
 `aref` indices are Julia's, starting at 1. A `setf` inside a `defun`, `let` or

@@ -5,7 +5,7 @@
 # com nome legível. Macros não são higiênicas (como em CL).
 #
 # Formas: quote quasiquote if progn when unless and or not cond let let* lambda
-# defun defmacro defvar defparameter setf setq dotimes dolist apply -> ->>
+# defun defstruct defmacro defvar defparameter setf setq dotimes dolist apply -> ->>
 # make-hash-table gethash (:k mapa [default]). Fora da v1: escopo dinâmico,
 # restarts, values.
 
@@ -377,6 +377,84 @@ _strip_doc(body) = length(body) > 1 && body[1] isa AbstractString ? body[2:end] 
          _body_or_nil(body, _bind(e, names)))
 end
 
+# (defstruct nome-ou-(nome opções...) [doc] slot...), slot = nome | (nome [default] :type T :read-only b)
+# Opções: (:mutable t), (:conc-name prefixo|nil). Gera struct, make-NOME (chaves
+# :slot valor, ou &key do Julia), NOME-p e acessores NOME-SLOT. :include não é suportado.
+# O Julia não redefine uma struct com outra forma na mesma sessão: erro claro.
+_camel(s::Symbol) = Symbol(join(uppercasefirst.(split(String(kebab_to_snake(s)), "_"))))
+
+function _kwpairs(f, args)
+    iseven(length(args)) || throw(ArgumentError("$(f): argumentos de chave em número ímpar"))
+    pairs = Pair{Symbol,Any}[]
+    for i in 1:2:length(args)
+        k = args[i]
+        k isa Symbol || throw(ArgumentError("$(f): chave esperada, veio $(repr(k))"))
+        push!(pairs, k => args[i+1])
+    end
+    pairs
+end
+
+@special "defstruct" a e begin
+    _arity("defstruct", a, 1, typemax(Int))
+    spec = a[1]
+    name = _islist(spec) ? _head(spec) : spec
+    name isa Symbol || throw(CompileError("defstruct: nome inválido $(print_str(name))"))
+    mutable, conc = false, string(name, "-")
+    for o in (_islist(spec) ? spec.args[2:end] : [])
+        oname, oargs = _islist(o) ? (_head(o), o.args[2:end]) : (o, [])
+        if oname === QuoteNode(:mutable)
+            mutable = isempty(oargs) || truthy(oargs[1] === :t ? true : oargs[1])
+        elseif oname === QuoteNode(Symbol("conc-name"))
+            conc = isempty(oargs) || oargs[1] === nothing ? "" : String(oargs[1])
+        else
+            throw(CompileError("defstruct: opção não suportada $(print_str(o))"))
+        end
+    end
+    slots = a[2:end]
+    !isempty(slots) && slots[1] isa AbstractString && (slots = slots[2:end])
+    T = _camel(name)
+    fields, types, defaults, ro = Symbol[], Any[], Any[], Bool[]
+    for s in slots
+        sname, rest = s isa Symbol ? (s, []) : _islist(s) && _head(s) isa Symbol ? (_head(s), s.args[2:end]) :
+            throw(CompileError("defstruct: slot inválido $(print_str(s))"))
+        init = isodd(length(rest)) ? popfirst!(rest) : nothing
+        opts = Dict(rest[i] => rest[i+1] for i in 1:2:length(rest))
+        for k in keys(opts)
+            k in (QuoteNode(:type), QuoteNode(Symbol("read-only"))) ||
+                throw(CompileError("defstruct: opção de slot não suportada $(k)"))
+        end
+        push!(fields, kebab_to_snake(sname))
+        push!(types, haskey(opts, QuoteNode(:type)) ? julia_type(opts[QuoteNode(:type)]) : :Any)
+        push!(defaults, init)
+        push!(ro, truthy(get(opts, QuoteNode(Symbol("read-only")), nothing)))
+    end
+    length(unique(fields)) == length(fields) || throw(CompileError("defstruct: slots repetidos"))
+    # a struct pode se referir a si mesma nos tipos dos campos? não: só tipos já definidos.
+    sig = (mutable, fields, types, ro)
+    old = get(STRUCT_SIGS, (e.mod, T), nothing)
+    old === nothing || old == sig || throw(CompileError(
+        "defstruct: $(name) já foi definida com outra forma; o Julia não redefine uma struct na mesma sessão (reinicie o REPL)"))
+    STRUCT_SIGS[(e.mod, T)] = sig
+    STRUCT_TYPES[kebab_to_snake(name)] = T
+    snake = kebab_to_snake(name)
+    fdecl = [mutable && r ? Expr(:const, Expr(:(::), f, t)) : Expr(:(::), f, t) for (f, t, r) in zip(fields, types, ro)]
+    sdef = Expr(:struct, mutable, T, Expr(:block, fdecl...))
+    kws = [Expr(:kw, f, compile_form(d, e)) for (f, d) in zip(fields, defaults)]
+    make = Symbol("make_", snake)
+    defs = Any[
+        Expr(:(=), Expr(:call, make, Expr(:parameters, kws...)), Expr(:call, T, fields...)),
+        Expr(:(=), Expr(:call, make, Expr(:(::), :args, Expr(:curly, :Vararg, :Any))),
+             Expr(:call, make, Expr(:parameters, Expr(:..., Expr(:call, _R(@__MODULE__, :_kwpairs), QuoteNode(make), :args))))),
+        Expr(:(=), Expr(:call, Symbol(snake, "_p"), :x), Expr(:call, :isa, :x, T)),
+    ]
+    for f in fields
+        acc = kebab_to_snake(Symbol(conc, replace(String(f), "_" => "-")))
+        STRUCT_ACCESSORS[acc] = (f, mutable && !ro[findfirst(==(f), fields)])
+        push!(defs, Expr(:(=), Expr(:call, acc, :x), Expr(:., :x, QuoteNode(f))))
+    end
+    Expr(:block, sdef, defs..., QuoteNode(name))
+end
+
 @special "defmacro" a e begin
     _arity("defmacro", a, 2, typemax(Int))
     name = a[1]
@@ -412,6 +490,10 @@ function _setf1(place, val, e)
         if h === :aref
             isempty(args) && throw(CompileError("(setf (aref ...)): faltam argumentos"))
             return Expr(:(=), Expr(:ref, (compile_form(x, e) for x in args)...), v)
+        elseif haskey(STRUCT_ACCESSORS, kebab_to_snake(h)) && length(args) == 1
+            field, mut = STRUCT_ACCESSORS[kebab_to_snake(h)]
+            mut || throw(CompileError("setf: $(h) é de uma struct imutável (use (:mutable t) em defstruct)"))
+            return Expr(:(=), Expr(:., compile_form(args[1], e), QuoteNode(field)), v)
         elseif h === :gethash
             _arity("gethash", args, 2, 3)
             return Expr(:(=), Expr(:ref, compile_form(args[2], e), compile_form(args[1], e)), v)
