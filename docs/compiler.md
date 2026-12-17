@@ -174,6 +174,44 @@ Accepted places:
 (bump) n         ;=> 2
 ```
 
+## Julia interop
+
+Julia values, functions, types and modules are used by name, with no wrapper:
+
+```lisp
+pi                          ;=> π
+(parse Int "42")            ;=> 42     Int is the type, as a value
+(Base.Math:sin 1.0)         ; Mod:name, with a dotted module path
+Base.Math:pi                ; a value in a module
+(map Base:abs #(-1 2))      ; a function as a value
+```
+
+- `Mod:name` and `A.B:name` refer to `name` inside the module. The name is kept
+  as written (it does not go through the kebab-case rule for variables of the
+  environment).
+- Types are values: `Int`, `Float64`, `Mod:Type`. A call such as `(Float64 3)` or
+  `(parse Float64 "1.5")` works as in Julia.
+- `(julia-type spec)` returns the Julia type of a CL [type specifier](#types), as
+  a value. Parametric types go through it, since `{}` is a `Dict`:
+
+```lisp
+(julia-type (vector double-float))             ;=> Vector{Float64}
+(julia-type (simple-array double-float (* *))) ;=> Matrix{Float64}
+(julia-type fixnum)                            ;=> Int
+(isa v (julia-type (vector double-float)))
+```
+
+  It takes exactly one argument; otherwise it is a `CompileError`.
+- A symbol with no definition, plain or `Mod:name`, raises `UndefinedSymbolError`
+  with the name and, when known, the module:
+
+  ```
+  UndefinedSymbolError: símbolo indefinido: nao_definida (em Main)
+  ```
+
+  The name is shown in snake_case, as Julia sees it. Julia's own errors
+  (`BoundsError`, `DomainError`, `MethodError`...) are not changed.
+
 ## Broadcasting
 
 `mapv` and `(map 'vector ...)` apply a function element by element, using

@@ -14,6 +14,16 @@ struct CompileError <: Exception
 end
 Base.showerror(io::IO, e::CompileError) = print(io, "CompileError: ", e.msg)
 
+"Símbolo sem definição no módulo de avaliação (ou em `Mod:nome`)."
+struct UndefinedSymbolError <: Exception
+    name::Symbol
+    scope::Union{Module,Nothing}
+end
+function Base.showerror(io::IO, e::UndefinedSymbolError)
+    print(io, "UndefinedSymbolError: símbolo indefinido: ", e.name)
+    e.scope === nothing || print(io, " (em ", e.scope, ")")
+end
+
 # nil e false são falsos; todo o resto é verdadeiro.
 truthy(x) = x !== nothing && x !== false
 # nil é a lista vazia em dolist e ,@
@@ -495,6 +505,13 @@ end
 @special "setf" a e _setf(a, e)
 @special "setq" a e _setf(a, e)
 
+# (julia-type espec): o tipo Julia de um especificador CL, como valor.
+# (julia-type (vector double-float)) => Vector{Float64}
+@special "julia-type" a e begin
+    _arity("julia-type", a, 1)
+    julia_type(a[1])
+end
+
 @special "dotimes" a e begin
     _arity("dotimes", a, 1, typemax(Int))
     spec = a[1]
@@ -609,7 +626,12 @@ Compila e avalia uma forma de topo em `env.mod`. Uma forma por vez: cada
 """
 function eval_form(form, env::CEnv=new_env())
     ex = compile_form(form, env)
-    Base.invokelatest(Core.eval, env.mod, ex)
+    try
+        Base.invokelatest(Core.eval, env.mod, ex)
+    catch e
+        e isa UndefVarError || rethrow()
+        throw(UndefinedSymbolError(e.var, e.scope isa Module ? e.scope : nothing))
+    end
 end
 
 "Avalia todas as formas de `src`, uma por vez; devolve o valor da última."
