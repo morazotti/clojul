@@ -1,10 +1,10 @@
 using Lia
 
-@testset "defgeneric/defmethod (bordas)" begin
+@testset "defgeneric/defmethod (edge cases)" begin
     ev(s, env) = Lia.eval_string(s, env)
     cmp(s, env=Lia.new_env()) = Lia.compile_form(Lia.read_string(s), env)
 
-    @testset "MethodError claro" begin
+    @testset "clear MethodError" begin
         env = Lia.new_env()
         ev("(defmethod area ((s string)) 1)", env)
         err = try ev("(area 1)", env); nothing catch e; e end
@@ -13,7 +13,7 @@ using Lia
         @test occursin("area", msg) && occursin("Int64", msg)
     end
 
-    @testset "&key e &rest com especializados" begin
+    @testset "&key and &rest with specialized" begin
         env = Lia.new_env()
         ev("(defmethod k ((x fixnum) &key (y 2)) (+ x y))", env)
         @test ev("(k 1)", env) == 3
@@ -23,18 +23,18 @@ using Lia
         @test_throws MethodError ev("(r 1 2)", env)
     end
 
-    @testset "declare + especializador" begin
+    @testset "declare + specializer" begin
         env = Lia.new_env()
         ev("(defmethod d ((x fixnum) y) (declare (double-float y)) (+ x y))", env)
         @test ev("(d 1 2.0)", env) == 3.0
         @test_throws MethodError ev("(d 1 2)", env)
-        # o especializador vence o declare
+        # the specializer wins over declare
         ev("(defmethod e2 ((x fixnum)) (declare (string x)) x)", env)
         @test ev("(e2 1)", env) == 1
         @test_throws MethodError ev("(e2 \"a\")", env)
     end
 
-    @testset "redefinição e hierarquia" begin
+    @testset "redefinition and hierarchy" begin
         env = Lia.new_env()
         ev("(defmethod f ((x fixnum)) 1)", env)
         ev("(defmethod f ((x fixnum)) 2)", env)
@@ -46,7 +46,7 @@ using Lia
         @test ev("(g 1.5)", env) == :num
     end
 
-    @testset "tipos paramétricos e arrays" begin
+    @testset "parametric types and arrays" begin
         env = Lia.new_env()
         ev("(defmethod p ((v (vector double-float))) :vf)", env)
         ev("(defmethod p ((v (vector fixnum))) :vi)", env)
@@ -57,7 +57,7 @@ using Lia
         @test_throws MethodError ev("(p #(\"a\"))", env)
     end
 
-    @testset "kebab e interop com tipos Julia" begin
+    @testset "kebab and interop with Julia types" begin
         env = Lia.new_env()
         ev("(defgeneric my-fn (x) \"doc\")", env)
         ev("(defmethod my-fn ((x big-float)) :bf)", env)
@@ -67,10 +67,10 @@ using Lia
     @testset "defgeneric" begin
         env = Lia.new_env()
         ev("(defgeneric a (x))", env)
-        ev("(defgeneric a (x y))", env)   # repetir é inofensivo
+        ev("(defgeneric a (x y))", env)   # repeating is harmless
         ev("(defmethod a ((x fixnum)) 1)", env)
         @test ev("(a 1)", env) == 1
-        # defgeneric depois do método não apaga o método
+        # defgeneric after the method does not erase the method
         ev("(defgeneric a (x))", env)
         @test ev("(a 1)", env) == 1
         @test_throws Lia.CompileError cmp("(defgeneric 1 (x))")
@@ -78,17 +78,17 @@ using Lia
         @test_throws Lia.CompileError cmp("(defmethod f)")
     end
 
-    @testset "erros de forma" begin
+    @testset "form errors" begin
         @test_throws Lia.CompileError cmp("(defmethod 1 ((x t)) 1)")
         @test_throws Lia.CompileError cmp("(defmethod f ((x fixnum y)) 1)")
         @test_throws Lia.CompileError cmp("(defmethod f ((1 fixnum)) 1)")
         @test_throws Lia.CompileError cmp("(defmethod f ((x (eql :a)) &key y) 1)")
         @test_throws Lia.CompileError cmp("(defmethod f :around ((x t)) 1)")
-        # a issue diz CompileError; hoje compila e falha só na chamada (UndefVarError)
+        # the issue says CompileError; today it compiles and fails only at the call (UndefVarError)
         @test_broken (try cmp("(defmethod f ((x t)) (call-next-method))"); false catch e; e isa Lia.CompileError end)
     end
 
-    @testset "corpo vazio e docstring" begin
+    @testset "empty body and docstring" begin
         env = Lia.new_env()
         ev("(defmethod e ((x fixnum)))", env)
         @test ev("(e 1)", env) === nothing

@@ -1,17 +1,17 @@
-# Edição de linha do REPL em terminal (Lia.repl_tty), dirigida por um pty real.
-# Precisa de python3; sem ele os testes são ignorados.
+# Line editing of the REPL on a terminal (Lia.repl_tty), driven by a real pty.
+# Needs python3; without it the tests are skipped.
 using Test
 
 const _TTY_DRIVER = joinpath(@__DIR__, "pty_driver.py")
 const _TTY_BIN = abspath(joinpath(@__DIR__, "..", "bin", "lia"))
 const _PYTHON = Sys.which("python3")
 
-# teclas
+# keys
 const _UP, _LEFT, _RIGHT = "\e[A", "\e[D", "\e[C"
 const _HOME, _END = "\e[H", "\e[F"
 const _CA, _CE, _CK, _CU, _CW, _CD = "\x01", "\x05", "\x0b", "\x15", "\x17", "\x04"
 
-# devolve (saída do terminal sem sequências de escape, código de saída, histórico gravado)
+# returns (terminal output without escape sequences, exit code, saved history)
 function _tty_run(keys; history="")
     home = mktempdir()
     isempty(history) || write(joinpath(home, ".lia_history"), history)
@@ -26,24 +26,24 @@ end
 _json_str(k) = "\"" * join((c < ' ' || c == '"' || c == '\\' ? "\\u" * string(UInt16(c), base=16, pad=4) : string(c) for c in k)) * "\""
 join_json(keys) = "[" * join(_json_str.(keys), ",") * "]"
 
-# resultados impressos pelo REPL: linhas que não são prompt
+# results printed by the REPL: lines that are not prompts
 _results(out) = [strip(l) for l in split(replace(out, "\r" => ""), "\n")
                  if !isempty(strip(l)) && !occursin("λia> ", l) && !occursin("<<EXIT", l)]
 
-@testset "REPL em TTY (REPL.LineEdit)" begin
+@testset "REPL on a TTY (REPL.LineEdit)" begin
     if _PYTHON === nothing
         @info "python3 ausente: testes de TTY ignorados"
     else
-        @testset "avalia e sai com Ctrl-D (código 0)" begin
+        @testset "evaluates and exits with Ctrl-D (code 0)" begin
             out, code, _ = _tty_run(["(+ 1 2)\r", _CD])
             @test occursin("λia> ", out)
             @test "3" in _results(out)
             @test code == 0
         end
 
-        @testset "seta esquerda + inserção edita a linha" begin
+        @testset "left arrow + insertion edits the line" begin
             out, code, _ = _tty_run(["(+ 1 2)", _LEFT, _LEFT, "0", "\r", _CD])
-            @test "3" in _results(out)               # a linha editada é (+ 1 02)
+            @test "3" in _results(out)               # the edited line is (+ 1 02)
             @test code == 0
         end
 
@@ -57,50 +57,50 @@ _results(out) = [strip(l) for l in split(replace(out, "\r" => ""), "\n")
             @test "3" in _results(out)
         end
 
-        @testset "Ctrl-K, Ctrl-U e Ctrl-W" begin
+        @testset "Ctrl-K, Ctrl-U and Ctrl-W" begin
             out, _, _ = _tty_run(["(+ 1 2) lixo", _CW, "\r", _CD])
-            @test "3" in _results(out)               # Ctrl-W apaga palavras
+            @test "3" in _results(out)               # Ctrl-W deletes words
             out, _, _ = _tty_run(["(+ 1 2) lixo", _LEFT, _LEFT, _LEFT, _LEFT, _LEFT, _CK, "\r", _CD])
-            @test "3" in _results(out)               # Ctrl-K apaga até o fim
+            @test "3" in _results(out)               # Ctrl-K deletes to the end
             out, _, _ = _tty_run(["(+ 9 9)", _CU, "(+ 1 2)\r", _CD])
-            @test "3" in _results(out)               # Ctrl-U apaga até o início
+            @test "3" in _results(out)               # Ctrl-U deletes to the start
             @test !("18" in _results(out))
         end
 
-        @testset "seta para cima recupera a entrada anterior" begin
+        @testset "up arrow recalls the previous input" begin
             out, _, _ = _tty_run(["(+ 20 22)\r", _UP, "\r", _CD])
             @test Base.count(==("42"), _results(out)) == 2
         end
 
-        @testset "histórico de sessões anteriores é navegável" begin
+        @testset "history from previous sessions is navigable" begin
             out, _, _ = _tty_run([_UP, "\r", _CD]; history="(+ 40 2)")
             @test "42" in _results(out)
         end
 
-        @testset "histórico é gravado ao sair" begin
+        @testset "history is saved on exit" begin
             _, _, hist = _tty_run(["(+ 5 5)\r", _CD])
             @test occursin("(+ 5 5)", hist)
         end
 
-        @testset "entrada incompleta continua e depois avalia" begin
+        @testset "incomplete input continues and then evaluates" begin
             out, code, _ = _tty_run(["(+ 1\r", "2)\r", _CD])
             @test "3" in _results(out)
             @test code == 0
         end
 
-        @testset "erros não encerram o REPL" begin
+        @testset "errors do not end the REPL" begin
             out, code, _ = _tty_run(["(foo-indefinido)\r", "(+ 1 2)\r", _CD])
             @test "3" in _results(out)
             @test code == 0
         end
 
-        @testset "Ctrl-C descarta a linha e segue" begin
+        @testset "Ctrl-C discards the line and carries on" begin
             out, code, _ = _tty_run(["(+ 9 9", "\x03", "(+ 1 2)\r", _CD])
             @test "3" in _results(out)
             @test code == 0
         end
 
-        @testset "Tab completa \\alpha em α" begin
+        @testset "Tab completes \\alpha to α" begin
             out, code, _ = _tty_run(["(let ((\\alpha\t 2)) (* \\alpha\t 3))\r", _CD])
             @test "6" in _results(out)
             @test code == 0

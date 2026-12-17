@@ -1,17 +1,17 @@
-# core: biblioteca científica sobre Vector/Matrix/Dict do Julia.
+# core: scientific library over Julia's Vector/Matrix/Dict.
 #
-# Sem cons nem seqs preguiçosas: toda função de sequência recebe um vetor (ou
-# nil, que é a sequência vazia) e devolve um vetor novo, contíguo e eager. As
-# funções com nome de Common Lisp (mapcar, reduce, find-if, make-array,
-# hash-table-count...) vivem no módulo Prelude com o nome já em snake_case;
-# `new_env` as importa no módulo do ambiente, onde o usuário pode estendê-las.
+# No cons cells or lazy seqs: every sequence function takes a vector (or
+# nil, the empty sequence) and returns a new, contiguous, eager vector. The
+# functions named after Common Lisp (mapcar, reduce, find-if, make-array,
+# hash-table-count...) live in the Prelude module already in snake_case;
+# `new_env` imports them into the environment module, where the user can extend them.
 #
-# Índices são os do Julia (a partir de 1), como em `aref`/`setf aref` do
-# compilador. `subseq` segue a mesma regra e inclui o fim. Predicados do usuário
-# valem pela truthy do dialeto (só nil e false são falsos).
+# Indices are Julia's (1-based), as in the compiler's `aref`/`setf aref`.
+# `subseq` follows the same rule and includes the end. User predicates
+# use the dialect's truthiness (only nil and false are false).
 #
-# `list`, `first`, `rest`, `append`... também aceitam formas (Expr :list), para
-# escrever macros; sobre vetores devolvem vetores.
+# `list`, `first`, `rest`, `append`... also accept forms (Expr :list), to
+# write macros; on vectors they return vectors.
 
 module Prelude
 
@@ -21,25 +21,25 @@ const _parent = Base.parentmodule(@__MODULE__)
 const _truthy = _parent.truthy
 const _print_str = _parent.print_str
 
-# ---- sequências -------------------------------------------------------------
+# ---- sequences -------------------------------------------------------------
 
 _islist(x) = x isa Expr && x.head === :list
 
-# Elementos de uma sequência como vetor; nil é vazio.
+# Elements of a sequence as a vector; nil is empty.
 _items(::Nothing) = Any[]
 _items(x::AbstractVector) = x
 _items(x::Tuple) = collect(x)
-_items(x::Expr) = _islist(x) ? x.args : throw(ArgumentError("não é uma sequência: " * _print_str(x)))
+_items(x::Expr) = _islist(x) ? x.args : throw(ArgumentError("not a sequence: " * _print_str(x)))
 _items(x::AbstractString) = collect(x)
 _items(x::AbstractArray) = vec(x)
-_items(x) = throw(ArgumentError("não é uma sequência: " * _print_str(x)))
+_items(x) = throw(ArgumentError("not a sequence: " * _print_str(x)))
 
-# devolve `v` do mesmo tipo de sequência que `like` (forma -> forma, resto -> vetor)
+# returns `v` as the same kind of sequence as `like` (form -> form, otherwise -> vector)
 _like(like, v::AbstractVector) = _islist(like) ? Expr(:list, v...) : v
 
-"(list a b ...): forma (Expr :list). Serve para escrever macros; para dados use `vector`."
+"(list a b ...): form (Expr :list). Meant for writing macros; for data use `vector`."
 list(xs...) = Expr(:list, xs...)
-"(vector a b ...): Vector com o eltype inferido dos argumentos."
+"(vector a b ...): Vector with the eltype inferred from the arguments."
 vector(xs...) = collect(xs)
 
 length(x) = Base.length(_items(x))
@@ -55,7 +55,7 @@ butlast(x) = (it = _items(x); _like(x, Base.isempty(it) ? it[1:0] : it[1:end-1])
 elt(x, i::Integer) = _items(x)[i]
 aref(a, idx...) = getindex(a, idx...)
 
-"(subseq seq start [end]): de `start` a `end`, inclusive, índices a partir de 1."
+"(subseq seq start [end]): from `start` to `end`, inclusive, 1-based indices."
 function subseq(x, start::Integer, stop::Union{Integer,Nothing}=nothing)
     it = _items(x)
     _like(x, it[start:(stop === nothing ? Base.length(it) : stop)])
@@ -72,16 +72,16 @@ function append(xs...)
     _like(like, vcat((collect(_items(x)) for x in xs)...))
 end
 
-"(concatenate 'vector a b), 'list ou 'string."
+"(concatenate 'vector a b), 'list or 'string."
 function concatenate(type::Symbol, xs...)
     type === :string && return join((string(x) for x in xs), "")
     items = vcat((collect(_items(x)) for x in xs)...)
     type === :list ? Expr(:list, items...) :
     type === :vector ? items :
-    throw(ArgumentError("concatenate: tipo desconhecido '$type"))
+    throw(ArgumentError("concatenate: unknown type '$type"))
 end
 
-# Tipo comum dos elementos: promoção se todos são números, senão o typejoin.
+# Common element type: promotion if all are numbers, otherwise the typejoin.
 function _common_type(xs)
     T = Union{}
     for e in xs
@@ -92,16 +92,16 @@ function _common_type(xs)
 end
 
 """
-(narrow x [:deep t]): tipa um Vector/Matrix{Any} ou Dict{Any,Any} com o menor tipo
-comum dos elementos (números promovem: Int e Float64 dão Float64). nil, escalares e
-arrays já concretos passam como estão. Com `:deep t`, desce em vetores aninhados.
+(narrow x [:deep t]): types a Vector/Matrix{Any} or Dict{Any,Any} with the smallest common
+element type (numbers promote: Int and Float64 give Float64). nil, scalars and
+already-concrete arrays pass through as they are. With `:deep t`, descends into nested vectors.
 """
 function narrow(x, kw...)
-    isodd(Base.length(kw)) && throw(ArgumentError("narrow: palavra-chave sem valor"))
+    isodd(Base.length(kw)) && throw(ArgumentError("narrow: keyword without value"))
     deep = false
     for i in 1:2:Base.length(kw)
         kw[i] === Symbol("deep") ? (deep = _truthy(kw[i+1])) :
-            throw(ArgumentError("narrow: palavra-chave desconhecida $(kw[i])"))
+            throw(ArgumentError("narrow: unknown keyword $(kw[i])"))
     end
     _narrow(x, deep)
 end
@@ -122,16 +122,16 @@ function _narrow(x::AbstractDict, deep)
 end
 _narrow(x, deep) = x
 
-"(widen x): o inverso de `narrow`: Vector{Any}/Dict{Any,Any} (só o nível de cima)."
+"(widen x): the inverse of `narrow`: Vector{Any}/Dict{Any,Any} (top level only)."
 widen(x::AbstractArray) = convert(Array{Any,ndims(x)}, x)
 widen(x::AbstractDict) = Dict{Any,Any}(x)
 widen(x) = x
 
 """
-(coerce x tipo): `tipo` é um símbolo ('float, 'vector, 'list...) ou um especificador
-de tipo, como '(vector double-float) ou '(array single-float (* *)).
+(coerce x type): `type` is a symbol ('float, 'vector, 'list...) or a type
+specifier, such as '(vector double-float) or '(array single-float (* *)).
 """
-# '(vector double-float) chega como vetor: de volta a forma (Expr :list), em profundidade
+# '(vector double-float) arrives as a vector: back to a form (Expr :list), recursively
 _spec(x::AbstractVector) = Expr(:list, map(_spec, x)...)
 _spec(x) = x
 
@@ -141,12 +141,12 @@ function coerce(x, type)
     ex = Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
         _parent.julia_type(type)
     end
-    ex === :Any && throw(ArgumentError("coerce: especificador de tipo desconhecido " * _print_str(type)))
+    ex === :Any && throw(ArgumentError("coerce: unknown type specifier " * _print_str(type)))
     T = Core.eval(Main, ex)
-    T isa Type || throw(ArgumentError("coerce: tipo inválido " * _print_str(type)))
+    T isa Type || throw(ArgumentError("coerce: invalid type " * _print_str(type)))
     T <: AbstractArray || return convert(T, x)
     x isa AbstractArray && ndims(x) == ndims(T) && return convert(T, x)
-    ndims(T) == 1 || throw(ArgumentError("coerce: não converto " * _print_str(x) * " em " * string(T)))
+    ndims(T) == 1 || throw(ArgumentError("coerce: cannot convert " * _print_str(x) * " to " * string(T)))
     convert(T, collect(_items(x)))
 end
 
@@ -157,13 +157,13 @@ function _coerce_symbol(x, type::Symbol)
         return x isa AbstractArray ? Float64.(x) : Float64(x)
     type === :integer && return x isa AbstractArray ? Int.(x) : Int(x)
     type === :complex && return x isa AbstractArray ? ComplexF64.(x) : ComplexF64(x)
-    throw(ArgumentError("coerce: tipo desconhecido '$type"))
+    throw(ArgumentError("coerce: unknown type '$type"))
 end
 
-# ---- funções de ordem superior, sempre eager --------------------------------
+# ---- higher-order functions, always eager --------------------------------
 
-# Base.map já devolve o vetor vazio do eltype inferido; um ramo `Any[]` aqui
-# tornaria o retorno Union{Vector{Any},Vector{T}}.
+# Base.map already returns the empty vector of the inferred eltype; an `Any[]` branch here
+# would make the return type Union{Vector{Any},Vector{T}}.
 mapcar(f, x) = Base.map(f, _items(x))
 mapcar(f, x, ys...) = [f(t...) for t in zip(_items(x), (_items(y) for y in ys)...)]
 mapc(f, x, ys...) = (mapcar(f, x, ys...); x)
@@ -182,7 +182,7 @@ position(item, x) = findfirst(e -> e == item, _items(x))
 find_if(pred, x) = (i = position_if(pred, x); i === nothing ? nothing : _items(x)[i])
 find(item, x) = (i = position(item, x); i === nothing ? nothing : _items(x)[i])
 count_if(pred, x) = Base.count(e -> _truthy(pred(e)), _items(x))
-"(member item seq): o sufixo de `seq` a partir de `item`, ou nil."
+"(member item seq): the suffix of `seq` starting at `item`, or nil."
 member(item, x) = (i = position(item, x); i === nothing ? nothing : _like(x, _items(x)[i:end]))
 
 function some(pred, x, ys...)
@@ -197,11 +197,11 @@ notany(pred, x, ys...) = !_truthy(some(pred, x, ys...))
 notevery(pred, x, ys...) = !every(pred, x, ys...)
 
 """
-(reduce f seq [:initial-value v] [:from-end t]). Sem valor inicial, uma sequência
-vazia chama `(f)`.
+(reduce f seq [:initial-value v] [:from-end t]). Without an initial value, an empty
+sequence calls `(f)`.
 """
-# Um só par palavra-chave/valor (o caso comum): ramos que devolvem o mesmo tipo
-# que foldl/foldr, sem passar por `init::Any`.
+# A single keyword/value pair (the common case): branches that return the same type
+# as foldl/foldr, without going through `init::Any`.
 function reduce(f, x, k::Symbol, v)
     it = _items(x)
     if k === Symbol("initial-value")
@@ -209,19 +209,19 @@ function reduce(f, x, k::Symbol, v)
     elseif k === Symbol("from-end")
         Base.isempty(it) ? f() : _truthy(v) ? foldr(f, it) : foldl(f, it)
     else
-        throw(ArgumentError("reduce: palavra-chave desconhecida $k"))
+        throw(ArgumentError("reduce: unknown keyword $k"))
     end
 end
 
 function reduce(f, x, kw...)
-    isodd(Base.length(kw)) && throw(ArgumentError("reduce: palavra-chave sem valor"))
+    isodd(Base.length(kw)) && throw(ArgumentError("reduce: keyword without value"))
     it = _items(x)
     init, has_init, from_end = nothing, false, false
     for i in 1:2:Base.length(kw)
         k, v = kw[i], kw[i+1]
         if k === Symbol("initial-value"); init, has_init = v, true
         elseif k === Symbol("from-end"); from_end = _truthy(v)
-        else throw(ArgumentError("reduce: palavra-chave desconhecida $k"))
+        else throw(ArgumentError("reduce: unknown keyword $k"))
         end
     end
     Base.isempty(it) && return has_init ? init : f()
@@ -230,8 +230,8 @@ function reduce(f, x, kw...)
 end
 
 """
-(sort seq [pred] [:rev t] [:by f]): cópia ordenada (estável); sem `pred`, usa `<`.
-`:rev` inverte a ordem e `:by` ordena pela chave `(f x)`.
+(sort seq [pred] [:rev t] [:by f]): sorted copy (stable); without `pred`, uses `<`.
+`:rev` reverses the order and `:by` sorts by the key `(f x)`.
 """
 sort(x; rev=false, by=identity) =
     _like(x, Base.sort(_items(x); by, rev=_truthy(rev), alg=Base.Sort.MergeSort))
@@ -244,7 +244,7 @@ constantly(x) = (args...) -> x
 complement(f) = (args...) -> !_truthy(f(args...))
 compose(fs...) = foldr((f, g) -> (args...) -> f(g(args...)), fs; init=identity)
 
-# ---- predicados -------------------------------------------------------------
+# ---- predicates -------------------------------------------------------------
 
 atom(x) = !(x isa AbstractArray || _islist(x))
 listp(x) = _islist(x)
@@ -267,31 +267,31 @@ minusp(x) = x < 0
 evenp(x) = iseven(x)
 oddp(x) = isodd(x)
 
-# ---- números ----------------------------------------------------------------
+# ---- numbers ----------------------------------------------------------------
 
 @eval $(Symbol("1+"))(x) = x + one(x)
 @eval $(Symbol("1-"))(x) = x - one(x)
 ceiling(x, args...) = Base.ceil(x, args...)
 truncate(x, args...) = Base.trunc(x, args...)
 signum(x) = sign(x)
-"(random n): inteiro em [0, n) se `n` é inteiro, real em [0, n) se é float."
+"(random n): integer in [0, n) if `n` is an integer, real in [0, n) if it is a float."
 random(n::Integer) = rand(0:n-1)
 random(x::AbstractFloat) = x * rand(typeof(x))
 
 # ---- arrays -----------------------------------------------------------------
 
 """
-(make-array dims [:initial-element x] [:element-type T]): sem `:initial-element`,
-zeros do tipo (Float64 por padrão).
+(make-array dims [:initial-element x] [:element-type T]): without `:initial-element`,
+zeros of the type (Float64 by default).
 """
 function make_array(dims, kw...)
-    isodd(Base.length(kw)) && throw(ArgumentError("make-array: palavra-chave sem valor"))
+    isodd(Base.length(kw)) && throw(ArgumentError("make-array: keyword without value"))
     init, has_init, T = nothing, false, Float64
     for i in 1:2:Base.length(kw)
         k, v = kw[i], kw[i+1]
         if k === Symbol("initial-element"); init, has_init = v, true
         elseif k === Symbol("element-type"); T = v
-        else throw(ArgumentError("make-array: palavra-chave desconhecida $k"))
+        else throw(ArgumentError("make-array: unknown keyword $k"))
         end
     end
     d = dims isa Integer ? (dims,) : Tuple(dims)
@@ -304,11 +304,11 @@ array_rank(a) = ndims(a)
 array_total_size(a) = Base.length(a)
 vector_push_extend(x, v) = (push!(v, x); v)
 
-"(iota n [start step]): n números a partir de `start` (0) com passo `step` (1)."
+"(iota n [start step]): n numbers starting at `start` (0) with step `step` (1)."
 iota(n::Integer, start=0, step=1) = collect(start .+ step .* (0:n-1))
-"(linspace a b n): n pontos igualmente espaçados de a a b, inclusive."
+"(linspace a b n): n equally spaced points from a to b, inclusive."
 linspace(a, b, n::Integer) = collect(range(float(a), float(b), length=n))
-"(eye n): matriz identidade n×n (Float64)."
+"(eye n): n×n identity matrix (Float64)."
 eye(n::Integer) = Matrix{Float64}(I, n, n)
 
 # ---- hash tables ------------------------------------------------------------
@@ -320,19 +320,19 @@ maphash(f, h) = (for (k, v) in h; f(k, v); end; nothing)
 hash_table_keys(h) = collect(keys(h))
 hash_table_values(h) = collect(values(h))
 
-# ---- saída ------------------------------------------------------------------
+# ---- output ------------------------------------------------------------------
 
-"(princ x): forma para humanos (strings e chars sem aspas). Devolve x."
+"(princ x): human-readable form (strings and chars without quotes). Returns x."
 princ(x) = (print(x isa Union{AbstractString,Char} ? x : _print_str(x)); x)
-"(prin1 x): forma legível pelo reader. Devolve x."
+"(prin1 x): reader-readable form. Returns x."
 prin1(x) = (print(_print_str(x)); x)
 terpri() = (println(); nothing)
 write_line(s) = (println(s); s)
 pr_str(x) = _print_str(x)
 
 """
-(format dest controle args...): ~a (princ), ~s (prin1), ~d, ~f, ~% e ~~.
-`dest` t escreve na saída padrão e devolve nil; nil devolve a string.
+(format dest control args...): ~a (princ), ~s (prin1), ~d, ~f, ~% e ~~.
+`dest` t writes to standard output and returns nil; nil returns the string.
 """
 function format(dest, ctl::AbstractString, args...)
     io = IOBuffer()
@@ -343,12 +343,12 @@ function format(dest, ctl::AbstractString, args...)
         if c != '~'
             print(io, c); i += 1; continue
         end
-        i < Base.length(cs) || throw(ArgumentError("format: ~ no fim do controle"))
+        i < Base.length(cs) || throw(ArgumentError("format: ~ at the end of the control string"))
         d = lowercase(cs[i+1]); i += 2
         if d == '%'; println(io)
         elseif d == '~'; print(io, '~')
         elseif d in ('a', 's', 'd', 'f')
-            k <= Base.length(args) || throw(ArgumentError("format: poucos argumentos"))
+            k <= Base.length(args) || throw(ArgumentError("format: too few arguments"))
             a = args[k]; k += 1
             if d == 'a'; print(io, a isa Union{AbstractString,Char} ? a : _print_str(a))
             elseif d == 's'; print(io, _print_str(a))
@@ -356,23 +356,23 @@ function format(dest, ctl::AbstractString, args...)
             else print(io, a isa AbstractFloat ? a : float(a))
             end
         else
-            throw(ArgumentError("format: diretiva desconhecida ~$(cs[i-1])"))
+            throw(ArgumentError("format: unknown directive ~$(cs[i-1])"))
         end
     end
-    k <= Base.length(args) && throw(ArgumentError("format: argumentos demais"))
+    k <= Base.length(args) && throw(ArgumentError("format: too many arguments"))
     s = String(take!(io))
     dest === nothing && return s
     print(dest === true ? stdout : dest, s)
     nothing
 end
 
-# ---- nomes visíveis nos ambientes -------------------------------------------
+# ---- names visible in the environments -------------------------------------------
 
-# Do LinearAlgebra/Statistics, valem como estão no Lisp.
+# From LinearAlgebra/Statistics, used as they are in the Lisp.
 const REEXPORTS = Symbol[:dot, :cross, :norm, :det, :inv, :tr, :diag, :diagm, :kron,
     :eigvals, :eigen, :svd, :qr, :lu, :mean, :median, :std, :var, :cor, :cov]
 
-# Funções deste módulo (os nomes sem `_`) mais os re-exportados.
+# Functions of this module (names without `_`) plus the re-exported ones.
 function core_names()
     own = [n for n in names(@__MODULE__; all=true)
            if !startswith(String(n), r"[_#]") && isdefined(@__MODULE__, n) &&

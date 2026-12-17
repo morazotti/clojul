@@ -1,8 +1,8 @@
-# Bordas da type stability do Prelude: vazios, nil, listas (Expr), kw inválidas.
+# Prelude type stability edge cases: empty, nil, lists (Expr), invalid kw.
 using Test
 using Lia
 
-@testset "core type stability: bordas" begin
+@testset "core type stability: edge cases" begin
     P = Lia.Prelude
     IV = Symbol("initial-value"); FE = Symbol("from-end")
     rt(f, types...) = Base.return_types(f, Tuple{types...})[1]
@@ -32,7 +32,7 @@ using Lia
     end
 
     @testset "reduce" begin
-        # kw inválidas / mal formadas
+        # invalid / malformed kw
         @test_throws ArgumentError P.reduce(+, [1], :foo, 1)
         @test_throws ArgumentError P.reduce(+, [1], :foo, 1, IV, 0)
         @test_throws ArgumentError P.reduce(+, [1], IV)
@@ -44,12 +44,12 @@ using Lia
         @test P.reduce(+, [5], FE, true) == 5
         @test P.reduce(() -> 0, Int[], FE, true) == 0
         @test P.reduce(() -> 0, Int[]) == 0
-        # kw nos dois formatos concordam
+        # kw in both formats agree
         @test P.reduce(+, [1, 2, 3], IV, 10, FE, true) == 16
         @test P.reduce(-, [1, 2, 3], FE, true, IV, 0) == P.reduce(-, [1, 2, 3], IV, 0, FE, true)
-        # initial-value tipado: float com vetor de int, vazio com init
+        # typed initial-value: float with int vector, empty with init
         @test P.reduce(+, [1, 2], Symbol("initial-value"), 0.5) === 3.5
-        # init de outro tipo que o eltype: o ramo vazio/f() deixa uma Union pequena, nunca Any
+        # init of a type other than the eltype: the empty/f() branch leaves a small Union, never Any
         let T = rt(P.reduce, typeof(+), Vector{Int}, Symbol, Float64)
             @test T !== Any && T <: Union{Int,Float64}
         end
@@ -60,7 +60,7 @@ using Lia
         @test rt(P.reduce, typeof(+), Vector{Float64}, Symbol, Float64) === Float64
     end
 
-    @testset "estabilidade em vazios e nil" begin
+    @testset "stability on empties and nil" begin
         @test rt(P.filter, typeof(isodd), Vector{Int}) <: AbstractVector
         @test P.filter(x -> x > 1, Float64[]) == Float64[]
         @test P.sort(Float64[]) == Float64[]

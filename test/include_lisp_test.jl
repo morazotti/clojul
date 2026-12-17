@@ -7,7 +7,7 @@ using Lia
         write(joinpath(tmp, "lisp", "util.lisp"), "(defmacro dobra (x) `(* 2 ,x))\n(defun inc (x) (+ x 1))\n")
         write(joinpath(tmp, "lisp", "main.lisp"), "(load \"util\")\n(defun f (x) (dobra (inc x)))\n(defvar k 7)\n")
 
-        @testset "função: carrega o .lisp e o que ele carrega, no módulo" begin
+        @testset "function: loads the .lisp and what it loads, into the module" begin
             m = Module(:Host)
             Core.eval(m, :(using Lia))
             Lia.include_lisp(m, joinpath(tmp, "lisp", "main"))
@@ -16,7 +16,7 @@ using Lia
             @test Core.eval(m, :(inc(1))) == 2
         end
 
-        @testset "macro: caminho relativo ao arquivo-fonte" begin
+        @testset "macro: path relative to the source file" begin
             write(joinpath(tmp, "host.jl"), """
                 module Host2
                 using Lia
@@ -27,7 +27,7 @@ using Lia
             @test Base.invokelatest(() -> Main.Host2.f(1)) == 4
         end
 
-        @testset "erros" begin
+        @testset "errors" begin
             m = Module(:Host3)
             @test_throws Lia.CompileError Lia.include_lisp(m, joinpath(tmp, "nada.lisp"))
             write(joinpath(tmp, "ruim.lisp"), "(defun g (x) x)\n(+ 1\n")

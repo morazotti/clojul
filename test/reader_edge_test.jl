@@ -2,32 +2,32 @@ using Test
 using Lia
 using Lia: read_string, read_all, ReaderError
 
-# Bordas do reader (oou.6): EOF em cada contexto, Unicode, #nA irregular,
-# posições de erro e tokens ambíguos.
+# Reader edge cases (oou.6): EOF in each context, Unicode, irregular #nA,
+# error positions and ambiguous tokens.
 const rse = read_string
 Le(args...) = Expr(:list, args...)
 
-# (linha, coluna) do erro, ou nothing se não for ReaderError.
+# (line, column) of the error, or nothing if it is not a ReaderError.
 errpos(s) = try rse(s); nothing catch e; e isa ReaderError ? (e.line, e.col) : nothing end
 
-@testset "reader (bordas)" begin
-    @testset "EOF em cada contexto" begin
+@testset "reader (edge cases)" begin
+    @testset "EOF in each context" begin
         for s in ["(", "(a", "{:a", "{:a 1", "#(", "#(1", "\"abc", "\"a\\", "#|", "#| a",
                   "#| a #| b |#", "#\\", "#'", "'", "`", ",", ",@", "#c(1 2", "#2A", "#2A((1 2)"]
             @test_throws ReaderError rse(s)
         end
         @test_throws ReaderError rse("")
-        @test_throws ReaderError rse("   ; só comentário\n")
-        @test_throws ReaderError rse("#| só bloco |#")
+        @test_throws ReaderError rse("   ; comment only\n")
+        @test_throws ReaderError rse("#| block only |#")
         @test rse("";  eof_error=false, eof_value=:eof) === :eof
         @test rse("#| x |#"; eof_error=false, eof_value=:eof) === :eof
         @test read_all("") == []
-        @test read_all("  ; só\n") == []
+        @test read_all("  ; only\n") == []
         @test read_all("a b #|x|# c ; d\n e") == [:a, :b, :c, :e]
     end
 
-    @testset "posições de erro" begin
-        @test errpos("(a") == (1, 1)               # onde a lista abriu
+    @testset "error positions" begin
+        @test errpos("(a") == (1, 1)               # where the list opened
         @test errpos("(a\n\n  b") == (1, 1)
         @test errpos("\n\n  (a") == (3, 3)
         @test errpos("\"abc") == (1, 1)
@@ -35,15 +35,15 @@ errpos(s) = try rse(s); nothing catch e; e isa ReaderError ? (e.line, e.col) : n
         @test errpos("#| a") == (1, 1)
         @test errpos("{:a 1") == (1, 1)
         @test errpos("{1 2 3}") == (1, 1)
-        @test errpos("a\n )") === nothing           # lê só `a`
+        @test errpos("a\n )") === nothing           # reads only `a`
         @test errpos(" )") == (1, 2)
         @test errpos("\n}") == (2, 1)
         @test errpos("]") == (1, 1)
         @test errpos("(a [b])") == (1, 4)
         e = try rse("(a\n  (b"); catch e; e end
-        @test e isa ReaderError && (e.line, e.col) == (2, 3)   # a lista interna
-        @test occursin("linha 2", sprint(showerror, e))
-        # linha/coluna atravessam a quebra de linha em comentários e strings
+        @test e isa ReaderError && (e.line, e.col) == (2, 3)   # the inner list
+        @test occursin("line 2", sprint(showerror, e))
+        # line/column cross line breaks in comments and strings
         @test errpos("; c\n\"abc") == (2, 1)
         @test errpos("\"a\nb\" )") === nothing
     end
@@ -61,12 +61,12 @@ errpos(s) = try rse(s); nothing catch e; e isa ReaderError ? (e.line, e.col) : n
         @test rse("#\\U1F600") === '😀'
         @test rse("\"\\u00e9\"") == "é"
         @test rse("(α β)\n(γ") == Le(:α, :β)
-        @test errpos("(α\n(β\n😀") == (2, 1)   # a lista interna
+        @test errpos("(α\n(β\n😀") == (2, 1)   # the inner list
         @test rse("∑") === :∑
-        @test rse("Σ") !== rse("σ")                  # case-sensitive em Unicode
+        @test rse("Σ") !== rse("σ")                  # case-sensitive in Unicode
     end
 
-    @testset "#nA irregular e bordas" begin
+    @testset "irregular #nA and edge cases" begin
         @test rse("#2A((1 2 3)(4 5 6))") == [1 2 3; 4 5 6]
         @test size(rse("#2A((1 2 3)(4 5 6))")) == (2, 3)
         @test rse("#2A((1 2) #(3 4))") == [1 2; 3 4]
@@ -75,20 +75,20 @@ errpos(s) = try rse(s); nothing catch e; e isa ReaderError ? (e.line, e.col) : n
         @test rse("#3A(((1 2)(3 4))((5 6)(7 8)))")[2, 1, 2] == 6
         @test size(rse("#2A()")) == (0, 0)
         @test size(rse("#2A(())")) == (1, 0)
-        @test_throws ReaderError rse("#2A((1 2)(3))")           # linhas desiguais
+        @test_throws ReaderError rse("#2A((1 2)(3))")           # uneven rows
         @test_throws ReaderError rse("#2A((1)(2 3))")
-        @test_throws ReaderError rse("#2A(1 2)")                # falta um nível
+        @test_throws ReaderError rse("#2A(1 2)")                # missing a level
         @test_throws ReaderError rse("#2A((1 2) 3)")
         @test_throws ReaderError rse("#2A")
         @test_throws ReaderError rse("#2A x")
         @test_throws ReaderError rse("#0A(1)")
         @test_throws ReaderError rse("#2")
         @test_throws ReaderError rse("#5B(1)")
-        @test_throws ReaderError rse("#3A((1 2)(3 4))")         # poucos níveis
+        @test_throws ReaderError rse("#3A((1 2)(3 4))")         # too few levels
         @test errpos("#2A((1 2)(3))") == (1, 1)
     end
 
-    @testset "tokens ambíguos" begin
+    @testset "ambiguous tokens" begin
         @test rse("1e") === Symbol("1e")
         @test rse("1e5") === 1.0e5
         @test rse(".5") === 0.5
@@ -109,7 +109,7 @@ errpos(s) = try rse(s); nothing catch e; e isa ReaderError ? (e.line, e.col) : n
         @test rse("#xFFFFFFFFFFFFFFFFFF") == big"4722366482869645213695"
         @test rse("NaN") === :NaN
         @test rse("Inf") === :Inf
-        @test_throws ReaderError rse("1e400")                  # overflow não pode vazar ArgumentError
+        @test_throws ReaderError rse("1e400")                  # overflow must not leak ArgumentError
         @test_throws ReaderError rse("a:b:")
         @test_throws ReaderError rse(":")
         @test_throws ReaderError rse("::T:")
@@ -121,7 +121,7 @@ errpos(s) = try rse(s); nothing catch e; e isa ReaderError ? (e.line, e.col) : n
         @test rse("(a . b)") == Le(:a, :., :b)
     end
 
-    @testset "delimitadores e átomos adjacentes" begin
+    @testset "delimiters and adjacent atoms" begin
         @test rse("(a)b") == Le(:a)
         @test read_all("(a)b") == [Le(:a), :b]
         @test read_all("a\"b\"") == [:a, "b"]
@@ -130,13 +130,13 @@ errpos(s) = try rse(s); nothing catch e; e isa ReaderError ? (e.line, e.col) : n
         @test read_all("(a;c\nb)") == [Le(:a, :b)]
         @test read_all("{:a 1}{:b 2}") == [Dict{Any,Any}(QuoteNode(:a) => 1), Dict{Any,Any}(QuoteNode(:b) => 2)]
         @test rse("{}") == Dict{Any,Any}()
-        @test rse("{:a 1 :a 2}")[QuoteNode(:a)] == 2         # última vence
+        @test rse("{:a 1 :a 2}")[QuoteNode(:a)] == 2         # last one wins
         @test rse("{1 {2 3}}")[1] == Dict{Any,Any}(2 => 3)
         @test rse("(#| c |# a #| d |#)") == Le(:a)
         @test rse("#| a #| b |# c |# x") === :x
         @test rse("#|a|##|b|# 5") === 5
-        @test rse("#| ; não é linha |# 1") === 1
-        @test rse("#| \" |# 1") === 1                       # aspas dentro de bloco
+        @test rse("#| ; not a line |# 1") === 1
+        @test rse("#| \" |# 1") === 1                       # quotes inside a block
         @test rse("(a #| ) |# b)") == Le(:a, :b)
         @test rse("#\\Space)") === ' '
         @test rse("#\\)") === ')'

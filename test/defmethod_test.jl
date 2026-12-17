@@ -4,7 +4,7 @@ using Lia
     cmp(src, env=Lia.new_env()) = Lia.compile_form(read_string(src), env)
     ev(src, env) = Lia.eval_string(src, env)
 
-    @testset "emite assinatura especializada" begin
+    @testset "emits specialized signature" begin
         @test cmp("(defmethod area ((s circle)) 1)").args[1] == :(area(s::Circle))
         @test cmp("(defmethod f ((x fixnum) (y double-float) z) 1)").args[1] == :(f(x::Int, y::Float64, z))
         @test cmp("(defmethod f ((x t) (y nil)) 1)").args[1] == :(f(x::Any, y::Nothing))
@@ -12,7 +12,7 @@ using Lia
         @test cmp("(defmethod f ((s my-shape)) 1)").args[1] == :(f(s::MyShape))
     end
 
-    @testset "despacho por tipo e vários argumentos" begin
+    @testset "dispatch by type and several arguments" begin
         env = Lia.new_env()
         ev("(defgeneric describe (x) \"descreve\")", env)
         ev("(defmethod describe ((x fixnum)) :int)", env)
@@ -31,7 +31,7 @@ using Lia
         @test ev("(combine 1 2)", env) == :ii
     end
 
-    @testset "método ausente dá MethodError" begin
+    @testset "missing method gives MethodError" begin
         env = Lia.new_env()
         ev("(defgeneric g (x))", env)
         @test_throws MethodError ev("(g 1)", env)
@@ -40,7 +40,7 @@ using Lia
         @test_throws MethodError ev("(g 1 2)", env)
     end
 
-    @testset "corpo, opcionais e erros" begin
+    @testset "body, optionals and errors" begin
         env = Lia.new_env()
         ev("(defmethod h ((x fixnum) &optional (y 10)) (+ x y))", env)
         @test ev("(h 1)", env) == 11
@@ -51,7 +51,7 @@ using Lia
         @test_throws Lia.CompileError cmp("(defgeneric f)")
     end
 
-    @testset "especializador eql" begin
+    @testset "eql specializer" begin
         env = Lia.new_env()
         ev("(defmethod f ((x (eql :a))) :is-a)", env)
         ev("(defmethod f ((x (eql :b))) :is-b)", env)
@@ -63,21 +63,21 @@ using Lia
         @test ev("(f :c)", env) == :other
         @test ev("(f 2)", env) == :other
         @test ev("(f \"s\")", env) == :other
-        # 1 e 1.0 são valores distintos (eql)
+        # 1 and 1.0 are distinct values (eql)
         @test ev("(f 1.0)", env) == :other
-        # sem método geral: MethodError fora dos valores
+        # without general method: MethodError outside the values
         ev("(defmethod h ((x (eql :a))) 1)", env)
         @test ev("(h :a)", env) == 1
         @test_throws MethodError ev("(h :b)", env)
-        # redefinir o mesmo valor substitui
+        # redefining the same value replaces
         ev("(defmethod h ((x (eql :a))) 2)", env)
         @test ev("(h :a)", env) == 2
-        # misturado com argumento especializado por tipo
+        # mixed with a type-specialized argument
         ev("(defmethod g ((x (eql :a)) (y fixnum)) (+ y 1))", env)
         ev("(defmethod g ((x t) (y fixnum)) y)", env)
         @test ev("(g :a 1)", env) == 2
         @test ev("(g :z 1)", env) == 1
-        # dois argumentos eql
+        # two eql arguments
         ev("(defmethod k ((x (eql :a)) (y (eql :b))) :ab)", env)
         ev("(defmethod k ((x t) (y t)) :other)", env)
         @test ev("(k :a :b)", env) == :ab

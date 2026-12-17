@@ -1,5 +1,5 @@
-# Benchmark: Prelude com vetores tipados vs. vetores Any (sem tipo concreto).
-# Uso: julia --project=. bench/prelude_bench.jl
+# Benchmark: Prelude with typed vectors vs. Any vectors (no concrete type).
+# Usage: julia --project=. bench/prelude_bench.jl
 using Lia, Statistics
 const P = Lia.Prelude
 
@@ -23,7 +23,7 @@ rows = [
     ("subseq",  (v) -> P.subseq(v, 10, N - 10)),
     ("mean",    (v) -> P.mean(v)),
 ]
-println(rpad("função", 24), rpad("Vector{Float64}", 18), rpad("Vector{Any}", 18), "ganho")
+println(rpad("function", 24), rpad("Vector{Float64}", 18), rpad("Vector{Any}", 18), "speedup")
 for (n, f) in rows
     a = timeit(f, typed); b = timeit(f, untyped)
     println(rpad(n, 24), rpad(string(round(a * 1e6; digits=1), " µs"), 18),

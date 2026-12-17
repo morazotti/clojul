@@ -6,24 +6,24 @@ const rs = read_string
 L(args...) = Expr(:list, args...)
 
 @testset "reader (CL)" begin
-    @testset "átomos" begin
+    @testset "atoms" begin
         @test rs("foo") === :foo
         @test rs("Foo") === :Foo                      # case-sensitive
-        @test rs("foo-bar") === Symbol("foo-bar")     # kebab fica no reader
+        @test rs("foo-bar") === Symbol("foo-bar")     # kebab stays in the reader
         @test rs("set!") === Symbol("set!")
         @test rs("αβγ") === :αβγ                      # Unicode
-        @test rs(".+") === Symbol(".+")               # operadores com ponto
+        @test rs(".+") === Symbol(".+")               # dotted operators
         @test rs("...") === Symbol("...")
         @test rs("1+") === Symbol("1+")
         @test rs("-") === :-
         @test rs("->>") === Symbol("->>")
-        @test rs("@time") === Symbol("@time")         # macros do Julia, sem interpretar
+        @test rs("@time") === Symbol("@time")         # Julia macros, not interpreted
         @test rs("nil") === nothing
         @test rs("true") === true && rs("false") === false
         @test rs("\"a\\nb\\\"c\\u03b1\"") == "a\nb\"cα"
     end
 
-    @testset "números" begin
+    @testset "numbers" begin
         @test rs("42") === 42
         @test rs("-7") === -7
         @test rs("+7") === 7
@@ -58,7 +58,7 @@ L(args...) = Expr(:list, args...)
         @test_throws ReaderError rs("a:")
     end
 
-    @testset "listas, vetores, dicionários" begin
+    @testset "lists, vectors, dictionaries" begin
         @test rs("()") == L()
         @test rs("(+ 1 (* 2 3))") == L(:+, 1, L(:*, 2, 3))
         v = rs("#(1 x 3)")
@@ -83,7 +83,7 @@ L(args...) = Expr(:list, args...)
         @test_throws ReaderError rs("'")
     end
 
-    @testset "caracteres" begin
+    @testset "characters" begin
         @test rs("#\\a") === 'a'
         @test rs("#\\A") === 'A'
         @test rs("#\\(") === '('
@@ -111,22 +111,22 @@ L(args...) = Expr(:list, args...)
         @test_throws ReaderError rs("#2(1 2)")
     end
 
-    @testset "comentários" begin
+    @testset "comments" begin
         @test rs("; c\n x") === :x
-        @test rs("#| bloco |# x") === :x
-        @test rs("#| a #| aninhado |# b |# x") === :x
-        @test rs("(a #| no meio |# b)") == L(:a, :b)
+        @test rs("#| block |# x") === :x
+        @test rs("#| a #| nested |# b |# x") === :x
+        @test rs("(a #| in the middle |# b)") == L(:a, :b)
         @test read_all("a ; c\n#| d |# b") == Any[:a, :b]
-        @test_throws ReaderError rs("#| aberto")
+        @test_throws ReaderError rs("#| open")
     end
 
-    @testset "dispatch removidos / fora da v1" begin
+    @testset "removed dispatches / outside v1" begin
         for s in ("#{1 2}", "#_x", "#?(:a 1)", "#+sbcl x", "#-sbcl x", "#.x", "#p\"a\"", "#\"re\"", "##Inf")
             @test_throws ReaderError rs(s)
         end
     end
 
-    @testset "API e posições" begin
+    @testset "API and positions" begin
         @test read_all("") == Any[]
         @test read_all("a (b) 3") == Any[:a, L(:b), 3]
         @test rs("", eof_error=false, eof_value=:eof) === :eof
@@ -138,7 +138,7 @@ L(args...) = Expr(:list, args...)
         @test Lia.read_form(io) === :b
     end
 
-    @testset "print_str e kebab" begin
+    @testset "print_str and kebab" begin
         for s in ("(+ 1 (* 2 3))", "#(1 2 3)", "'x", "`(a ,b ,@c)", "Plot:plot", "(:: x T)",
                   ":alpha", "\"a\\nb\"", "#\\a", "#\\Space", "#2A((1 2) (3 4))", "nil", "1.5", "#(1 #(2))")
             @test print_str(rs(s)) == s

@@ -1,4 +1,4 @@
-# narrow/widen/coerce: conversão explícita nas fronteiras com o Julia.
+# narrow/widen/coerce: explicit conversion at the boundaries with Julia.
 using Test
 using Lia
 
@@ -13,7 +13,7 @@ using Lia
     @test ev("(narrow nil)") === nothing
     @test ev("(narrow 3)") == 3
 
-    @testset "dict e aninhados" begin
+    @testset "dict and nested" begin
         d = Lia.Prelude.narrow(Dict{Any,Any}("a" => 1, "b" => 2))
         @test d isa Dict{String,Int}
         @test Lia.Prelude.narrow(Dict{Any,Any}(:a => 1, "b" => 2)) isa Dict{Any,Int}
@@ -24,7 +24,7 @@ using Lia
         @test Lia.Prelude.narrow(m) isa Matrix{Int}
     end
 
-    @testset "coerce com especificador" begin
+    @testset "coerce with a specifier" begin
         r = ev("(coerce #(1 2) '(vector double-float))")
         @test r isa Vector{Float64} && r == [1.0, 2.0]
         @test ev("(coerce (widen #(1 2)) '(vector single-float))") isa Vector{Float32}
@@ -35,7 +35,7 @@ using Lia
         @test_throws ArgumentError ev("(coerce #(1 2) '(array single-float (* *)))")
     end
 
-    @testset "uso e round-trip" begin
+    @testset "usage and round-trip" begin
         @test ev("(norm (narrow (widen #(3.0 4.0))))") == 5.0
         v = Any[1, 2.5, 3]
         @test Lia.Prelude.widen(Lia.Prelude.narrow(v)) == v

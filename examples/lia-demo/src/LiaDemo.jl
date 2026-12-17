@@ -2,7 +2,7 @@ module LiaDemo
 
 using Lia
 
-# Compilado na precompilação do pacote; mudar um .lisp invalida o cache.
+# Compiled at package precompilation; changing a .lisp invalidates the cache.
 @include_lisp "lisp/main.lisp"
 
 export fib, soma_quadrados

@@ -1,6 +1,6 @@
 using Lia
 
-@testset "defmethod eql (bordas)" begin
+@testset "defmethod eql (edge cases)" begin
     ev(s, env) = Lia.eval_string(s, env)
     cmp(s, env=Lia.new_env()) = Lia.compile_form(Lia.read_string(s), env)
 
@@ -19,16 +19,16 @@ using Lia
         @test ev("(f t)", env) == Symbol("true")
     end
 
-    @testset "eql com string" begin
+    @testset "eql with string" begin
         env = Lia.new_env()
         ev("(defmethod s ((x (eql \"a\"))) :a)", env)
         ev("(defmethod s ((x t)) :other)", env)
-        # strings são comparadas por valor na tabela (Dict usa isequal/hash)
+        # strings are compared by value in the table (Dict uses isequal/hash)
         @test ev("(s \"a\")", env) == :a
         @test ev("(s \"b\")", env) == :other
     end
 
-    @testset "valor calculado e não confundir 1 com true" begin
+    @testset "computed value and not confusing 1 with true" begin
         env = Lia.new_env()
         ev("(defmethod c ((x (eql (+ 1 2)))) :three)", env)
         ev("(defmethod c ((x t)) :other)", env)
@@ -39,28 +39,28 @@ using Lia
         @test ev("(b t)", env) == :other
     end
 
-    @testset "eql entre método de tipo mais específico" begin
+    @testset "eql alongside a more specific type method" begin
         env = Lia.new_env()
         ev("(defmethod g ((x fixnum)) :int)", env)
         ev("(defmethod g ((x (eql 5))) :five)", env)
         @test ev("(g 5)", env) == :five
-        # LIMITAÇÃO: o despachante de (eql 5) é g(::Int64), o mesmo tipo do
-        # método fixnum, e o substitui; (g 6) deveria dar :int.
+        # LIMITATION: the (eql 5) dispatcher is g(::Int64), the same type as the
+        # fixnum method, and replaces it; (g 6) should give :int.
         @test_broken ev("(g 6)", env) == :int
         @test_throws MethodError ev("(g \"a\")", env)
     end
 
-    @testset "eql com declare, tipo no outro arg" begin
+    @testset "eql with declare, type on the other arg" begin
         env = Lia.new_env()
         ev("(defmethod d ((x (eql :a)) y) (declare (double-float y)) (* y 2))", env)
         ev("(defmethod d ((x t) y) y)", env)
         @test ev("(d :a 1.5)", env) == 3.0
         @test ev("(d :b 1)", env) == 1
-        # o método geral (y sem tipo) pega o que o despachante (y double-float) recusa
+        # the general method (untyped y) catches what the dispatcher (y double-float) rejects
         @test ev("(d :a 1)", env) == 1
     end
 
-    @testset "eql em função definida por defun" begin
+    @testset "eql on a function defined by defun" begin
         env = Lia.new_env()
         ev("(defun u (x) :defun)", env)
         ev("(defmethod u ((x (eql :a))) :eql)", env)
@@ -68,7 +68,7 @@ using Lia
         @test ev("(u :b)", env) == :defun
     end
 
-    @testset "redefinição do método geral depois do eql" begin
+    @testset "redefinition of the general method after eql" begin
         env = Lia.new_env()
         ev("(defmethod r ((x (eql :a))) :a)", env)
         ev("(defmethod r ((x t)) 1)", env)
@@ -78,7 +78,7 @@ using Lia
         @test ev("(r :a)", env) == :a
     end
 
-    @testset "retorna o nome; defgeneric antes" begin
+    @testset "returns the name; defgeneric first" begin
         env = Lia.new_env()
         ev("(defgeneric q (x))", env)
         @test ev("(defmethod q ((x (eql 1))) :one)", env) == :q
@@ -86,7 +86,7 @@ using Lia
         @test_throws MethodError ev("(q 2)", env)
     end
 
-    @testset "eql e tipo no mesmo arg em métodos diferentes" begin
+    @testset "eql and type on the same arg in different methods" begin
         env = Lia.new_env()
         ev("(defmethod m ((x (eql :a)) (y string)) :a-str)", env)
         ev("(defmethod m ((x t) (y string)) :any-str)", env)
@@ -96,7 +96,7 @@ using Lia
         @test ev("(m :a 1)", env) == Symbol("any-int")
     end
 
-    @testset "eql com tipo paramétrico no outro arg" begin
+    @testset "eql with parametric type on the other arg" begin
         env = Lia.new_env()
         ev("(defmethod p ((x (eql :a)) (v (vector fixnum))) (length v))", env)
         ev("(defmethod p ((x t) (v (vector fixnum))) -1)", env)
@@ -104,13 +104,13 @@ using Lia
         @test ev("(p :b (vector 1 2 3))", env) == -1
     end
 
-    @testset "erros de forma" begin
+    @testset "form errors" begin
         @test_throws Lia.CompileError cmp("(defmethod f ((x (eql))) 1)")
         @test_throws Lia.CompileError cmp("(defmethod f ((x (eql 1)) &key y) 1)")
         @test_throws Lia.CompileError cmp("(defmethod f ((x (eql 1)) &rest r) 1)")
     end
 
-    @testset "mesmo valor em funções distintas não vaza" begin
+    @testset "same value in distinct functions does not leak" begin
         env = Lia.new_env()
         ev("(defmethod f1 ((x (eql :a))) 1)", env)
         ev("(defmethod f2 ((x (eql :a))) 2)", env)

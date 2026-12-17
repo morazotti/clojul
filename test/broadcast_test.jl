@@ -4,7 +4,7 @@ using Lia
     ev(src) = Lia.eval_string(src)
     cmp(src) = Lia.compile_form(read_string(src), Lia.new_env())
 
-    @testset "forma do Expr" begin
+    @testset "Expr shape" begin
         @test cmp("(mapv + a b)") == Expr(:., :+, Expr(:tuple, :a, :b))
         @test cmp("(mapv sin x)") == Expr(:., :sin, Expr(:tuple, :x))
         @test cmp("(map 'vector f a b)") == Expr(:., :f, Expr(:tuple, :a, :b))
@@ -12,7 +12,7 @@ using Lia
               Expr(:., :+, Expr(:tuple, :a, Expr(:., :*, Expr(:tuple, :b, :c))))
     end
 
-    @testset "avaliação" begin
+    @testset "evaluation" begin
         @test ev("(mapv + #(1 2 3) #(10 20 30))") == [11, 22, 33]
         @test ev("(mapv + #(1 2 3) 1)") == [2, 3, 4]
         @test ev("(mapv + #(1 2) (mapv * #(3 4) #(5 6)))") == [16, 26]
@@ -23,7 +23,7 @@ using Lia
         @test ev("(mapv + #2A((1 2) (3 4)) 1)") == [2 3; 4 5]
     end
 
-    @testset "erros" begin
+    @testset "errors" begin
         @test_throws DimensionMismatch ev("(mapv + #(1 2) #(1 2 3))")
         @test_throws Lia.CompileError ev("(map 'list + #(1))")
         @test_throws Lia.CompileError ev("(mapv +)")

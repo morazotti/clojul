@@ -1,12 +1,12 @@
-# compiler: forma lida (reader) -> Expr do Julia, direto, sem AST intermediário.
+# compiler: read form (reader) -> Julia Expr, directly, with no intermediate AST.
 #
-# Lisp-1, escopo léxico (o do Julia). Variáveis do usuário mantêm o nome no Expr
-# (kebab -> snake, sem sufixo #N); só as temporárias do compilador usam gensym,
-# com nome legível. Macros não são higiênicas (como em CL).
+# Lisp-1, lexical scope (Julia's). User variables keep their name in the Expr
+# (kebab -> snake, no #N suffix); only compiler temporaries use gensym,
+# with a readable name. Macros are not hygienic (as in CL).
 #
 # Formas: quote quasiquote if progn when unless and or not cond let let* lambda
 # defun defstruct defmacro defvar defparameter setf setq dotimes dolist apply -> ->>
-# make-hash-table gethash (:k mapa [default]). Fora da v1: escopo dinâmico,
+# make-hash-table gethash (:k map [default]). Out of v1: dynamic scope,
 # restarts, values.
 
 struct CompileError <: Exception
@@ -14,33 +14,33 @@ struct CompileError <: Exception
 end
 Base.showerror(io::IO, e::CompileError) = print(io, "CompileError: ", e.msg)
 
-"Símbolo sem definição no módulo de avaliação (ou em `Mod:nome`)."
+"Symbol with no definition in the evaluation module (or in `Mod:name`)."
 struct UndefinedSymbolError <: Exception
     name::Symbol
     scope::Union{Module,Nothing}
 end
 function Base.showerror(io::IO, e::UndefinedSymbolError)
-    print(io, "UndefinedSymbolError: símbolo indefinido: ", e.name)
-    e.scope === nothing || print(io, " (em ", e.scope, ")")
+    print(io, "UndefinedSymbolError: undefined symbol: ", e.name)
+    e.scope === nothing || print(io, " (in ", e.scope, ")")
 end
 
-# nil e false são falsos; todo o resto é verdadeiro.
+# nil and false are false; everything else is true.
 truthy(x) = x !== nothing && x !== false
-# nil é a lista vazia em dolist e ,@
+# nil is the empty list in dolist and ,@
 _seq(x) = x === nothing ? () : x
 
 """
-Ambiente de compilação: módulo onde as definições são avaliadas, macros
-definidas (`defmacro`), globais declarados (`defvar`/`defparameter`) e os
-nomes léxicos visíveis.
+Compilation environment: module where definitions are evaluated, defined
+macros (`defmacro`), declared globals (`defvar`/`defparameter`) and the
+visible lexical names.
 """
 struct CEnv
     mod::Module
     macros::Dict{Symbol,Any}
     globals::Set{Symbol}
     locals::Set{Symbol}
-    ftypes::Dict{Symbol,Any}   # (declaim (ftype ...)): nome -> (tipos dos params, retorno)
-    opts::Dict{Symbol,Int}     # (declaim (optimize ...)): qualidade -> valor
+    ftypes::Dict{Symbol,Any}   # (declaim (ftype ...)): name -> (param types, return)
+    opts::Dict{Symbol,Int}     # (declaim (optimize ...)): quality -> value
 end
 function new_env(mod::Module=Module())
     import_core!(mod)
@@ -48,7 +48,7 @@ function new_env(mod::Module=Module())
 end
 _bind(env::CEnv, names) = CEnv(env.mod, env.macros, env.globals, union(env.locals, names), env.ftypes, env.opts)
 
-# ---- utilitários ------------------------------------------------------------
+# ---- utilities ------------------------------------------------------------
 
 const _R = GlobalRef
 _truthy_ref = _R(@__MODULE__, :truthy)
@@ -57,7 +57,7 @@ _islist(x) = x isa Expr && x.head === :list
 _head(x) = _islist(x) && !isempty(x.args) ? x.args[1] : nothing
 _gensym(name) = gensym(name)
 
-# Operadores do CL com nome diferente no Julia.
+# CL operators with a different name in Julia.
 const OP_ALIASES = Dict{Symbol,Symbol}(:(=) => :(==), Symbol("/=") => :(!=),
     :eq => :(===), :eql => :(===), :equal => :(==), :expt => :^)
 
@@ -70,7 +70,7 @@ _is_bool_expr(x::Expr) =
     (x.head in (:&&, :||) && all(_is_bool_expr, x.args))
 _is_bool_expr(x) = false
 
-# expr em posição de teste: Bool direto quando já é Bool, senão truthy(expr).
+# expr in test position: Bool directly when it is already Bool, otherwise truthy(expr).
 _test(x) = _is_bool_expr(x) ? x : Expr(:call, _truthy_ref, x)
 
 _block(xs::Vector) = Expr(:block, xs...)
@@ -83,9 +83,9 @@ function _mentions(form, names)
     false
 end
 
-# ---- símbolos ---------------------------------------------------------------
+# ---- symbols ---------------------------------------------------------------
 
-# a.b.c (ponto no meio) vira acesso qualificado a.b.c; `.+` e `..` ficam como estão.
+# a.b.c (dot in the middle) becomes qualified access a.b.c; `.+` and `..` stay as they are.
 function _sym(s::Symbol)
     s === :t && return true
     str = String(s)
@@ -102,13 +102,13 @@ function _sym(s::Symbol)
     kebab_to_snake(s)
 end
 
-# ---- núcleo -----------------------------------------------------------------
+# ---- core -----------------------------------------------------------------
 
 """
     compile_form(form, env) -> Expr
 
-Compila uma forma lida para um Expr do Julia. `defmacro` e as macros
-usadas durante a compilação rodam em `env.mod`.
+Compiles a read form into a Julia Expr. `defmacro` and the macros
+used during compilation run in `env.mod`.
 """
 compile_form(x::Symbol, env::CEnv) = _sym(x)
 compile_form(x::QuoteNode, env::CEnv) = x
@@ -119,7 +119,7 @@ function compile_form(x::AbstractMatrix, env::CEnv)
     Expr(:vcat, rows...)
 end
 function compile_form(x::AbstractArray, env::CEnv)
-    # N-dimensional: constrói com reshape do vetor em ordem de coluna
+    # N-dimensional: builds with reshape of the vector in column order
     Expr(:call, _R(Base, :reshape), Expr(:vect, (compile_form(e, env) for e in vec(x))...), size(x))
 end
 function compile_form(x::AbstractDict, env::CEnv)
@@ -127,15 +127,15 @@ function compile_form(x::AbstractDict, env::CEnv)
     Expr(:call, _R(Base, :Dict),
          (Expr(:call, :(=>), compile_form(k, env), compile_form(v, env)) for (k, v) in x)...)
 end
-compile_form(x, env::CEnv) = x  # valores já avaliados (ex.: vindos de macros)
+compile_form(x, env::CEnv) = x  # already-evaluated values (e.g. coming from macros)
 
 function compile_form(x::Expr, env::CEnv)
     h = x.head
     h === :list && return _compile_list(x, env)
     h === :quote && return QuoteNode(x.args[1])
     h === :quasiquote && return _qq(x.args[1], 1, env)
-    h === :unquote && throw(CompileError("unquote fora de quasiquote"))
-    h === :unquote_splice && throw(CompileError(",@ fora de quasiquote"))
+    h === :unquote && throw(CompileError("unquote outside quasiquote"))
+    h === :unquote_splice && throw(CompileError(",@ outside quasiquote"))
     if h === :.
         a = x.args[1]
         b = x.args[2]
@@ -165,20 +165,20 @@ function _compile_list(x::Expr, env::CEnv)
     _call(fc, args, env, f)
 end
 
-# Funções do core que leem as próprias keywords como argumentos posicionais
-# (reduce, make-array...): ali `:k` continua sendo um valor. `sort` já aceita
-# kwargs do Julia (`stable-sort` também).
+# Core functions that read their own keywords as positional arguments
+# (reduce, make-array...): there `:k` remains a value. `sort` already accepts
+# Julia kwargs (`stable-sort` too).
 const _CORE_KEYWORD_FNS = (:sort, :stable_sort)
 
-# Funções genéricas (defgeneric/defmethod) por módulo: os argumentos delas são
-# posicionais (`(g :a 1)` com um especializador `(eql :a)`), então não viram kwargs.
+# Generic functions (defgeneric/defmethod) per module: their arguments are
+# positional (`(g :a 1)` with an `(eql :a)` specializer), so they do not become kwargs.
 const _GENERICS = Set{Tuple{Module,Symbol}}()
 
-# Chamada `(f a b :k v ...)`: os pares `:k v` no fim viram `f(a, b; k=v)`.
-# O sufixo começa na primeira keyword e só vale se todo o resto são pares
-# keyword/valor; senão as keywords seguem como valores posicionais (`(f x :a)`).
-# Para passar uma keyword como valor de um kwarg, ela fica na posição do valor
-# (`(sort v :by :a)`); como argumento posicional, `'a` ou uma keyword sem par.
+# Call `(f a b :k v ...)`: the trailing `:k v` pairs become `f(a, b; k=v)`.
+# The suffix starts at the first keyword and only applies if everything after it is
+# keyword/value pairs; otherwise the keywords stay as positional values (`(f x :a)`).
+# To pass a keyword as the value of a kwarg, put it in the value position
+# (`(sort v :by :a)`); as a positional argument, use `'a` or an unpaired keyword.
 function _call(fc, args, env::CEnv, f)
     i = findfirst(a -> a isa QuoteNode, args)
     if i !== nothing && iseven(length(args) - i + 1) &&
@@ -200,12 +200,12 @@ function _expand(name::Symbol, args, env::CEnv)
         Base.invokelatest(env.macros[name], args...)
     catch e
         e isa MethodError && e.f === env.macros[name] &&
-            throw(CompileError("número de argumentos errado para a macro $name"))
+            throw(CompileError("wrong number of arguments for macro $name"))
         rethrow()
     end
 end
 
-"""Expande a macro de topo de `form` até não ser mais uma chamada de macro."""
+"""Expands the top-level macro of `form` until it is no longer a macro call."""
 function macroexpand_form(form, env::CEnv)
     while _islist(form) && _head(form) isa Symbol && haskey(env.macros, _head(form)) &&
           !(kebab_to_snake(_head(form)) in env.locals)
@@ -218,31 +218,31 @@ _macrocall(f, args, env) =
     Expr(:macrocall, f, LineNumberNode(0, :lia), (compile_form(a, env) for a in args)...)
 
 function _keyword_get(k::QuoteNode, args, env)
-    1 <= length(args) <= 2 || throw(CompileError("(:$(k.value) mapa [default]): 1 ou 2 argumentos"))
+    1 <= length(args) <= 2 || throw(CompileError("(:$(k.value) map [default]): 1 or 2 arguments"))
     d = length(args) == 2 ? compile_form(args[2], env) : nothing
     Expr(:call, _R(Base, :get), compile_form(args[1], env), k, d)
 end
 
-# ---- corpo, parâmetros ------------------------------------------------------
+# ---- body, parameters ------------------------------------------------------
 
 _body(forms, env) = isempty(forms) ? nothing : Expr(:block, (compile_form(f, env) for f in forms)...)
 
-# Parâmetro de lambda-list -> (Expr do parâmetro, nome introduzido)
+# Lambda-list parameter -> (parameter Expr, introduced name)
 function _param(p, env, decls=Dict{Symbol,Any}())
     if p isa Symbol
         T = get(decls, kebab_to_snake(p), nothing)
         return T === nothing ? _sym(p) : Expr(:(::), kebab_to_snake(p), T), kebab_to_snake(p)
     elseif _islist(p) && _head(p) === :(::)
         n = p.args[2]
-        n isa Symbol || throw(CompileError("parâmetro inválido: $(print_str(p))"))
+        n isa Symbol || throw(CompileError("invalid parameter: $(print_str(p))"))
         return Expr(:(::), kebab_to_snake(n), julia_type(p.args[3])), kebab_to_snake(n)
     end
-    throw(CompileError("parâmetro inválido: $(print_str(p))"))
+    throw(CompileError("invalid parameter: $(print_str(p))"))
 end
 
-# (a b &optional (c 1) &rest r &key (k 2)) -> (lista de params Julia, nomes)
+# (a b &optional (c 1) &rest r &key (k 2)) -> (list of Julia params, names)
 function _lambda_list(ll, env, decls=Dict{Symbol,Any}())
-    _islist(ll) || throw(CompileError("lista de parâmetros esperada, veio $(print_str(ll))"))
+    _islist(ll) || throw(CompileError("parameter list expected, got $(print_str(ll))"))
     params, kws, names = Any[], Any[], Symbol[]
     mode = :req
     for p in ll.args
@@ -259,7 +259,7 @@ function _lambda_list(ll, env, decls=Dict{Symbol,Any}())
         else
             sym, init = p isa Symbol ? (p, nothing) :
                 (_islist(p) && length(p.args) in (1, 2)) ? (p.args[1], length(p.args) == 2 ? p.args[2] : nothing) :
-                throw(CompileError("parâmetro $(mode) inválido: $(print_str(p))"))
+                throw(CompileError("invalid $(mode) parameter: $(print_str(p))"))
             e, n = _param(sym, env, decls)
             push!(names, n)
             kw = Expr(:kw, e, compile_form(init, env))
@@ -267,13 +267,13 @@ function _lambda_list(ll, env, decls=Dict{Symbol,Any}())
         end
     end
     length(unique(names)) == length(names) ||
-        throw(CompileError("parâmetro repetido em $(print_str(ll))"))
+        throw(CompileError("repeated parameter in $(print_str(ll))"))
     nrest = count(p -> p === Symbol("&rest"), ll.args)
-    nrest <= 1 || throw(CompileError("&rest repetido em $(print_str(ll))"))
+    nrest <= 1 || throw(CompileError("repeated &rest in $(print_str(ll))"))
     if nrest == 1
         i = findfirst(p -> p === Symbol("&rest"), ll.args)
         i == length(ll.args) - 1 ||
-            throw(CompileError("&rest deve ser seguido de exatamente um parâmetro, o último: $(print_str(ll))"))
+            throw(CompileError("&rest must be followed by exactly one parameter, the last: $(print_str(ll))"))
     end
     isempty(kws) || pushfirst!(params, Expr(:parameters, kws...))
     params, names
@@ -286,7 +286,7 @@ function _lambda(ll, body, env)
 end
 _body_or_nil(forms, env) = isempty(forms) ? Expr(:block, nothing) : _body(forms, env)
 
-# ---- formas especiais -------------------------------------------------------
+# ---- special forms -------------------------------------------------------
 
 const SPECIAL = Dict{Symbol,Function}()
 macro special(name, args, env, body)
@@ -295,7 +295,7 @@ end
 
 function _arity(name, args, lo, hi=lo)
     lo <= length(args) <= hi ||
-        throw(CompileError("($name ...): esperava $(lo == hi ? lo : "$lo a $hi") argumentos, veio $(length(args))"))
+        throw(CompileError("($name ...): expected $(lo == hi ? lo : "$lo to $hi") arguments, got $(length(args))"))
 end
 
 @special "quote" a e (_arity("quote", a, 1); QuoteNode(a[1]))
@@ -337,12 +337,12 @@ end
 function _cond(clauses, env)
     isempty(clauses) && return nothing
     cl = clauses[1]
-    _islist(cl) && !isempty(cl.args) || throw(CompileError("cláusula de cond inválida: $(print_str(cl))"))
+    _islist(cl) && !isempty(cl.args) || throw(CompileError("invalid cond clause: $(print_str(cl))"))
     test, body = cl.args[1], cl.args[2:end]
     (test === :t || test === true) && return _body_or_nil(body, env)
     c = compile_form(test, env)
     rest = _cond(clauses[2:end], env)
-    if isempty(body)  # (cond (x) ...) devolve o valor do teste
+    if isempty(body)  # (cond (x) ...) returns the value of the test
         t = _gensym("cond_val")
         return Expr(:let, Expr(:block, Expr(:(=), t, c)),
                     Expr(:block, Expr(:if, _test(t), t, rest)))
@@ -351,16 +351,16 @@ function _cond(clauses, env)
 end
 @special "cond" a e _cond(a, e)
 
-# nome com a declaração de tipo, se houver: x ou x::T
+# name with its type declaration, if any: x or x::T
 _typed(n, decls) = haskey(decls, n) ? Expr(:(::), n, decls[n]) : n
 
-# bindings de let: x | (x) | (x init)
+# let bindings: x | (x) | (x init)
 function _let_bindings(bs, who)
-    _islist(bs) || throw(CompileError("($who ...): lista de bindings esperada"))
+    _islist(bs) || throw(CompileError("($who ...): binding list expected"))
     map(bs.args) do b
         b isa Symbol && return (b, nothing)
         _islist(b) && length(b.args) in (1, 2) && b.args[1] isa Symbol ||
-            throw(CompileError("($who ...): binding inválido $(print_str(b))"))
+            throw(CompileError("($who ...): invalid binding $(print_str(b))"))
         (b.args[1], length(b.args) == 2 ? b.args[2] : nothing)
     end
 end
@@ -378,8 +378,8 @@ end
     Expr(:let, Expr(:block, assigns...), _body_or_nil(body, env))
 end
 
-# let é paralelo (como em CL): se um init menciona um nome ligado antes no mesmo
-# let, os valores passam por temporárias.
+# let is parallel (as in CL): if an init mentions a name bound earlier in the same
+# let, the values go through temporaries.
 @special "let" a e begin
     _arity("let", a, 1, typemax(Int))
     bs = _let_bindings(a[1], "let")
@@ -398,7 +398,7 @@ end
     end
 end
 
-# (safety 0) desliga as asserções de tipo (the e retorno de ftype)
+# (safety 0) turns off the type assertions (the and ftype return)
 _checks(e) = get(e.opts, :safety, 1) > 0
 
 @special "the" a e begin
@@ -407,7 +407,7 @@ _checks(e) = get(e.opts, :safety, 1) > 0
     v = compile_form(a[2], e)
     _checks(e) ? Expr(:(::), v, T) : v
 end
-@special "declare" a e throw(CompileError("declare só vale no início do corpo de defun/lambda/let"))
+@special "declare" a e throw(CompileError("declare is only valid at the start of a defun/lambda/let body"))
 
 @special "lambda" a e (_arity("lambda", a, 1, typemax(Int)); _lambda(a[1], a[2:end], e))
 
@@ -416,13 +416,13 @@ _strip_doc(body) = length(body) > 1 && body[1] isa AbstractString ? body[2:end] 
 @special "defun" a e begin
     _arity("defun", a, 2, typemax(Int))
     name = a[1]
-    name isa Symbol || throw(CompileError("defun: nome inválido $(print_str(name))"))
+    name isa Symbol || throw(CompileError("defun: invalid name $(print_str(name))"))
     decls, body = parse_declarations(_strip_doc(a[3:end]))
     ll = a[2]
     ret = nothing
     if haskey(e.ftypes, kebab_to_snake(name))
         argts, ret = e.ftypes[kebab_to_snake(name)]
-        decls = merge(_ftype_decls(ll, argts), decls)   # declare vence o ftype
+        decls = merge(_ftype_decls(ll, argts), decls)   # declare wins over ftype
     end
     params, names = _lambda_list(ll, e, decls)
     push!(e.globals, kebab_to_snake(name))
@@ -431,8 +431,8 @@ _strip_doc(body) = length(body) > 1 && body[1] isa AbstractString ? body[2:end] 
     Expr(:function, Expr(:call, kebab_to_snake(name), params...), b)
 end
 
-# Especializador de defmethod: tipo CL (fixnum, (vector double-float)), t→Any,
-# nil→Nothing; nome de usuário em minúsculas vira CamelCase (circle→Circle).
+# defmethod specializer: CL type (fixnum, (vector double-float)), t→Any,
+# nil→Nothing; a lowercase user name becomes CamelCase (circle→Circle).
 function _specializer(s)
     s === nothing && return :Nothing
     if s isa Symbol && _type_key(s) === nothing && s !== :t && !isuppercase(first(String(s)))
@@ -441,11 +441,11 @@ function _specializer(s)
     julia_type(s)
 end
 
-# Despacho por valor, (eql v): o Julia só despacha por tipo, então cada método
-# eql registra o corpo numa tabela (função, assinatura) → (valores → corpo) e
-# define um despachante f(x::typeof(v), ...) que consulta a tabela e, sem
-# achar, cai por `invoke` no método geral (o da mesma assinatura com Any no
-# lugar dos eql). O custo é um Dict.get por chamada nos métodos eql.
+# Dispatch on value, (eql v): Julia only dispatches on type, so each eql
+# method registers its body in a table (function, signature) → (values → body) and
+# defines a dispatcher f(x::typeof(v), ...) that consults the table and, if
+# nothing is found, falls back via `invoke` to the general method (the one with the same
+# signature with Any in place of the eql ones). The cost is one Dict.get per call in eql methods.
 const _EQL_TABLE = Dict{Any,Dict{Any,Any}}()
 
 _eql_set!(f, sig, vals, impl) = (get!(Dict{Any,Any}, _EQL_TABLE, (f, sig))[vals] = impl; nothing)
@@ -457,42 +457,42 @@ end
 
 _is_eql_spec(p) = _islist(p) && length(p.args) == 2 && _islist(p.args[2]) && _head(p.args[2]) === :eql
 
-# (defgeneric area (shape) [docstring]): declara a função genérica; opcional
+# (defgeneric area (shape) [docstring]): declares the generic function; optional
 @special "defgeneric" a e begin
     _arity("defgeneric", a, 2, typemax(Int))
     name = a[1]
-    name isa Symbol || throw(CompileError("defgeneric: nome inválido $(print_str(name))"))
-    _islist(a[2]) || throw(CompileError("defgeneric: lista de parâmetros esperada"))
+    name isa Symbol || throw(CompileError("defgeneric: invalid name $(print_str(name))"))
+    _islist(a[2]) || throw(CompileError("defgeneric: parameter list expected"))
     push!(e.globals, kebab_to_snake(name))
     push!(_GENERICS, (e.mod, kebab_to_snake(name)))
     Expr(:block, Expr(:function, kebab_to_snake(name)), QuoteNode(name))
 end
 
-# (defmethod area ((s circle) (k fixnum) other) ...): obrigatórios especializados
+# (defmethod area ((s circle) (k fixnum) other) ...): specialized required parameters
 @special "defmethod" a e begin
     _arity("defmethod", a, 2, typemax(Int))
     name = a[1]
-    name isa Symbol || throw(CompileError("defmethod: nome inválido $(print_str(name))"))
+    name isa Symbol || throw(CompileError("defmethod: invalid name $(print_str(name))"))
     a[2] isa Symbol && startswith(String(a[2]), ":") &&
-        throw(CompileError("defmethod: qualificadores (:before/:after/:around) não suportados"))
+        throw(CompileError("defmethod: qualifiers (:before/:after/:around) not supported"))
     ll = a[2]
-    _islist(ll) || throw(CompileError("defmethod: lista de parâmetros esperada, veio $(print_str(ll))"))
+    _islist(ll) || throw(CompileError("defmethod: parameter list expected, got $(print_str(ll))"))
     spec = Dict{Symbol,Any}()
     plain = Any[]
     req = true
-    eqls = Tuple{Int,Any}[]   # (posição, valor) dos especializadores eql
+    eqls = Tuple{Int,Any}[]   # (position, value) of the eql specializers
     for p in ll.args
         p isa Symbol && startswith(String(p), "&") && (req = false)
         if req && _is_eql_spec(p)
             ev = p.args[2]
             length(ev.args) == 2 ||
-                throw(CompileError("defmethod: (eql v) espera um valor, veio $(print_str(ev))"))
-            p.args[1] isa Symbol || throw(CompileError("defmethod: parâmetro especializado inválido $(print_str(p))"))
+                throw(CompileError("defmethod: (eql v) expects a value, got $(print_str(ev))"))
+            p.args[1] isa Symbol || throw(CompileError("defmethod: invalid specialized parameter $(print_str(p))"))
             push!(eqls, (length(plain) + 1, Core.eval(e.mod, compile_form(ev.args[2], e))))
             push!(plain, p.args[1])
         elseif req && _islist(p) && _head(p) !== :(::)
             length(p.args) == 2 && p.args[1] isa Symbol ||
-                throw(CompileError("defmethod: parâmetro especializado inválido $(print_str(p))"))
+                throw(CompileError("defmethod: invalid specialized parameter $(print_str(p))"))
             spec[kebab_to_snake(p.args[1])] = _specializer(p.args[2])
             push!(plain, p.args[1])
         else
@@ -500,7 +500,7 @@ end
         end
     end
     decls, body = parse_declarations(_strip_doc(a[3:end]))
-    decls = merge(decls, spec)   # o especializador vence o declare
+    decls = merge(decls, spec)   # the specializer wins over declare
     params, names = _lambda_list(Expr(:list, plain...), e, decls)
     push!(e.globals, kebab_to_snake(name))
     fname = kebab_to_snake(name)
@@ -508,9 +508,9 @@ end
     isempty(eqls) &&
         return Expr(:function, Expr(:call, fname, params...), _body_or_nil(body, _bind(e, names)))
     any(p -> p isa Symbol && startswith(String(p), "&"), ll.args) &&
-        throw(CompileError("defmethod: (eql v) não combina com &optional/&key/&rest"))
+        throw(CompileError("defmethod: (eql v) cannot be combined with &optional/&key/&rest"))
     impl = Expr(:function, Expr(:tuple, params...), _body_or_nil(body, _bind(e, names)))
-    # params[i] é `x` ou `x::T`; o despachante usa nomes novos e o mesmo tipo
+    # params[i] is `x` or `x::T`; the dispatcher uses fresh names and the same type
     ptype(q) = q isa Expr && q.head === :(::) ? q.args[end] : :Any
     pos = Dict(eqls)
     args = [gensym("a") for _ in params]
@@ -533,7 +533,7 @@ end
         QuoteNode(name))
 end
 
-# tipos do ftype nos parâmetros obrigatórios, em ordem (param => tipo)
+# ftype types for the required parameters, in order (param => type)
 function _ftype_decls(ll, argts)
     d = Dict{Symbol,Any}()
     _islist(ll) || return d
@@ -546,11 +546,11 @@ end
 
 function _declaim_ftype(rest, e)
     for f in rest[2:end]
-        f isa Symbol || throw(CompileError("declaim: nome inválido em ftype: $(print_str(f))"))
+        f isa Symbol || throw(CompileError("declaim: invalid name in ftype: $(print_str(f))"))
     end
     spec = rest[1]
     _islist(spec) && _head(spec) === :function && length(spec.args) == 3 && _islist(spec.args[2]) ||
-        throw(CompileError("declaim: ftype espera (function (tipos...) retorno), veio $(print_str(spec))"))
+        throw(CompileError("declaim: ftype expects (function (types...) return), got $(print_str(spec))"))
     argts = Any[]
     for t in spec.args[2].args
         t isa Symbol && startswith(String(t), "&") && break
@@ -563,40 +563,40 @@ function _declaim_ftype(rest, e)
     end
 end
 
-# (declaim (ftype ...)) (declaim (optimize (safety 0))): valem para os defun seguintes
+# (declaim (ftype ...)) (declaim (optimize (safety 0))): apply to the following defuns
 @special "declaim" a e begin
     for d in a
         _islist(d) && !isempty(d.args) && d.args[1] isa Symbol ||
-            throw(CompileError("declaim: declaração inválida $(print_str(d))"))
+            throw(CompileError("declaim: invalid declaration $(print_str(d))"))
         h, rest = d.args[1], d.args[2:end]
         if h === :ftype
-            isempty(rest) && throw(CompileError("declaim: (ftype ...) sem tipo"))
+            isempty(rest) && throw(CompileError("declaim: (ftype ...) without a type"))
             _declaim_ftype(rest, e)
         elseif h === :optimize
             for q in rest
                 name, v = q isa Symbol ? (q, 1) :
                     _islist(q) && length(q.args) == 2 && q.args[1] isa Symbol && q.args[2] isa Integer ?
                     (q.args[1], q.args[2]) :
-                    throw(CompileError("declaim: optimize inválido $(print_str(q))"))
+                    throw(CompileError("declaim: invalid optimize $(print_str(q))"))
                 e.opts[name] = v
             end
-        end   # demais declaims (inline, special, ...) são aceitos e ignorados
+        end   # other declaims (inline, special, ...) are accepted and ignored
     end
     nothing
 end
 
-# (defstruct nome-ou-(nome opções...) [doc] slot...), slot = nome | (nome [default] :type T :read-only b)
-# Opções: (:mutable t), (:conc-name prefixo|nil). Gera struct, make-NOME (chaves
-# :slot valor, ou &key do Julia), NOME-p e acessores NOME-SLOT. :include não é suportado.
-# O Julia não redefine uma struct com outra forma na mesma sessão: erro claro.
+# (defstruct name-or-(name options...) [doc] slot...), slot = name | (name [default] :type T :read-only b)
+# Options: (:mutable t), (:conc-name prefix|nil). Generates struct, make-NAME (keys
+# :slot value, or Julia &key), NAME-p and accessors NAME-SLOT. :include is not supported.
+# Julia does not redefine a struct with a different shape in the same session: clear error.
 _camel(s::Symbol) = Symbol(join(uppercasefirst.(split(String(kebab_to_snake(s)), "_"))))
 
 function _kwpairs(f, args)
-    iseven(length(args)) || throw(ArgumentError("$(f): argumentos de chave em número ímpar"))
+    iseven(length(args)) || throw(ArgumentError("$(f): odd number of key arguments"))
     pairs = Pair{Symbol,Any}[]
     for i in 1:2:length(args)
         k = args[i]
-        k isa Symbol || throw(ArgumentError("$(f): chave esperada, veio $(repr(k))"))
+        k isa Symbol || throw(ArgumentError("$(f): key expected, got $(repr(k))"))
         push!(pairs, kebab_to_snake(k) => args[i+1])
     end
     pairs
@@ -606,7 +606,7 @@ end
     _arity("defstruct", a, 1, typemax(Int))
     spec = a[1]
     name = _islist(spec) ? _head(spec) : spec
-    name isa Symbol || throw(CompileError("defstruct: nome inválido $(print_str(name))"))
+    name isa Symbol || throw(CompileError("defstruct: invalid name $(print_str(name))"))
     mutable, conc = false, string(name, "-")
     for o in (_islist(spec) ? spec.args[2:end] : [])
         oname, oargs = _islist(o) ? (_head(o), o.args[2:end]) : (o, [])
@@ -615,7 +615,7 @@ end
         elseif oname === QuoteNode(Symbol("conc-name"))
             conc = isempty(oargs) || oargs[1] === nothing ? "" : String(oargs[1])
         else
-            throw(CompileError("defstruct: opção não suportada $(print_str(o))"))
+            throw(CompileError("defstruct: unsupported option $(print_str(o))"))
         end
     end
     slots = a[2:end]
@@ -624,24 +624,24 @@ end
     fields, types, defaults, ro = Symbol[], Any[], Any[], Bool[]
     for s in slots
         sname, rest = s isa Symbol ? (s, []) : _islist(s) && _head(s) isa Symbol ? (_head(s), s.args[2:end]) :
-            throw(CompileError("defstruct: slot inválido $(print_str(s))"))
+            throw(CompileError("defstruct: invalid slot $(print_str(s))"))
         init = isodd(length(rest)) ? popfirst!(rest) : nothing
         opts = Dict(rest[i] => rest[i+1] for i in 1:2:length(rest))
         for k in keys(opts)
             k in (QuoteNode(:type), QuoteNode(Symbol("read-only"))) ||
-                throw(CompileError("defstruct: opção de slot não suportada $(k)"))
+                throw(CompileError("defstruct: unsupported slot option $(k)"))
         end
         push!(fields, kebab_to_snake(sname))
         push!(types, haskey(opts, QuoteNode(:type)) ? julia_type(opts[QuoteNode(:type)]) : :Any)
         push!(defaults, init)
         push!(ro, truthy(get(opts, QuoteNode(Symbol("read-only")), nothing)))
     end
-    length(unique(fields)) == length(fields) || throw(CompileError("defstruct: slots repetidos"))
-    # a struct pode se referir a si mesma nos tipos dos campos? não: só tipos já definidos.
+    length(unique(fields)) == length(fields) || throw(CompileError("defstruct: repeated slots"))
+    # can the struct refer to itself in field types? No: only already-defined types.
     sig = (mutable, fields, types, ro)
     old = get(STRUCT_SIGS, (e.mod, T), nothing)
     old === nothing || old == sig || throw(CompileError(
-        "defstruct: $(name) já foi definida com outra forma; o Julia não redefine uma struct na mesma sessão (reinicie o REPL)"))
+        "defstruct: $(name) was already defined with a different shape; Julia does not redefine a struct in the same session (restart the REPL)"))
     STRUCT_SIGS[(e.mod, T)] = sig
     STRUCT_TYPES[kebab_to_snake(name)] = T
     snake = kebab_to_snake(name)
@@ -666,7 +666,7 @@ end
 @special "defmacro" a e begin
     _arity("defmacro", a, 2, typemax(Int))
     name = a[1]
-    name isa Symbol || throw(CompileError("defmacro: nome inválido $(print_str(name))"))
+    name isa Symbol || throw(CompileError("defmacro: invalid name $(print_str(name))"))
     fn = Core.eval(e.mod, _lambda(a[2], _strip_doc(a[3:end]), e))
     e.macros[name] = fn
     QuoteNode(name)
@@ -675,7 +675,7 @@ end
 function _defglobal(a, e, who, always)
     _arity(who, a, 1, 3)
     n = a[1]
-    n isa Symbol || throw(CompileError("$who: nome inválido $(print_str(n))"))
+    n isa Symbol || throw(CompileError("$who: invalid name $(print_str(n))"))
     s = kebab_to_snake(n)
     push!(e.globals, s)
     init = length(a) >= 2 ? compile_form(a[2], e) : nothing
@@ -686,7 +686,7 @@ end
 @special "defvar" a e _defglobal(a, e, "defvar", false)
 @special "defparameter" a e _defglobal(a, e, "defparameter", true)
 
-# setf pragmático: variável, aref, gethash, campo (Mod:campo) ou getindex-like.
+# pragmatic setf: variable, aref, gethash, field (Mod:field) or getindex-like.
 function _setf1(place, val, e)
     v = compile_form(val, e)
     if place isa Symbol
@@ -696,11 +696,11 @@ function _setf1(place, val, e)
     elseif _islist(place) && _head(place) isa Symbol
         h, args = place.args[1], place.args[2:end]
         if h === :aref
-            isempty(args) && throw(CompileError("(setf (aref ...)): faltam argumentos"))
+            isempty(args) && throw(CompileError("(setf (aref ...)): missing arguments"))
             return Expr(:(=), Expr(:ref, (compile_form(x, e) for x in args)...), v)
         elseif haskey(STRUCT_ACCESSORS, kebab_to_snake(h)) && length(args) == 1
             field, mut = STRUCT_ACCESSORS[kebab_to_snake(h)]
-            mut || throw(CompileError("setf: $(h) é de uma struct imutável (use (:mutable t) em defstruct)"))
+            mut || throw(CompileError("setf: $(h) is of an immutable struct (use (:mutable t) in defstruct)"))
             return Expr(:(=), Expr(:., compile_form(args[1], e), QuoteNode(field)), v)
         elseif h === :gethash
             _arity("gethash", args, 2, 3)
@@ -709,43 +709,43 @@ function _setf1(place, val, e)
     elseif place isa Expr && place.head === :.
         return Expr(:(=), compile_form(place, e), v)
     end
-    throw(CompileError("setf: place inválido $(print_str(place))"))
+    throw(CompileError("setf: invalid place $(print_str(place))"))
 end
 function _setf(a, e)
-    (isempty(a) || isodd(length(a))) && throw(CompileError("setf: esperava pares place/valor"))
+    (isempty(a) || isodd(length(a))) && throw(CompileError("setf: expected place/value pairs"))
     forms = [_setf1(a[i], a[i+1], e) for i in 1:2:length(a)]
     length(forms) == 1 ? forms[1] : Expr(:block, forms...)
 end
 @special "setf" a e _setf(a, e)
 @special "setq" a e _setf(a, e)
 
-# (julia-type espec): o tipo Julia de um especificador CL, como valor.
+# (julia-type spec): the Julia type of a CL specifier, as a value.
 # (julia-type (vector double-float)) => Vector{Float64}
 @special "julia-type" a e begin
     _arity("julia-type", a, 1)
     julia_type(a[1])
 end
 
-# ---- carregar módulos Julia -------------------------------------------------
+# ---- loading Julia modules -------------------------------------------------
 
-"Erro ao carregar um módulo Julia (ausente, nome inválido)."
+"Error loading a Julia module (missing, invalid name)."
 struct ModuleLoadError <: Exception
     name::Symbol
 end
 function Base.showerror(io::IO, e::ModuleLoadError)
-    print(io, "ModuleLoadError: módulo Julia não encontrado: ", e.name,
-          " (instale o pacote ou confira o nome)")
+    print(io, "ModuleLoadError: Julia module not found: ", e.name,
+          " (install the package or check the name)")
 end
 
-# Mod ou A.B -> Expr de caminho de módulo (sem kebab->snake: nomes de módulo são literais).
+# Mod or A.B -> module path Expr (no kebab->snake: module names are literal).
 function _modpath(name, form)
-    name isa Symbol || throw(CompileError("$form: nome de módulo esperado, veio $(print_str(name))"))
+    name isa Symbol || throw(CompileError("$form: module name expected, got $(print_str(name))"))
     parts = split(String(name), '.')
-    all(!isempty, parts) || throw(CompileError("$form: nome de módulo inválido: $name"))
+    all(!isempty, parts) || throw(CompileError("$form: invalid module name: $name"))
     Symbol.(parts)
 end
 
-# Carrega `path` em `mod` via `import`; devolve o módulo.
+# Loads `path` into `mod` via `import`; returns the module.
 function _load_julia(mod::Module, path::Vector{Symbol}, name::Symbol)
     try
         Core.eval(mod, Expr(:import, Expr(:., path...)))
@@ -771,27 +771,27 @@ function _import_julia(mod::Module, path::Vector{Symbol}, name::Symbol, alias)
     m
 end
 
-# (using Mod) / (using Mod (a b)): traz os nomes exportados (ou só os listados) ao env.
+# (using Mod) / (using Mod (a b)): brings the exported names (or only the listed ones) into env.
 @special "using" a e begin
     _arity("using", a, 1, 2)
     path = _modpath(a[1], "using")
     names = Symbol[]
     if length(a) == 2
-        _islist(a[2]) || throw(CompileError("using: lista de nomes esperada, veio $(print_str(a[2]))"))
-        all(x -> x isa Symbol, a[2].args) || throw(CompileError("using: nomes devem ser símbolos"))
+        _islist(a[2]) || throw(CompileError("using: name list expected, got $(print_str(a[2]))"))
+        all(x -> x isa Symbol, a[2].args) || throw(CompileError("using: names must be symbols"))
         names = Symbol[kebab_to_snake(x) for x in a[2].args]
     end
     Expr(:call, _R(@__MODULE__, :_using_julia), e.mod, path, QuoteNode(a[1]), names)
 end
 
-# (import-julia Mod) / (import-julia Mod :as la): (la:norm v) resolve para Mod.norm.
+# (import-julia Mod) / (import-julia Mod :as la): (la:norm v) resolves to Mod.norm.
 @special "import-julia" a e begin
     _arity("import-julia", a, 1, 3)
     path = _modpath(a[1], "import-julia")
     alias = nothing
     if length(a) > 1
         length(a) == 3 && (a[2] === :as || a[2] == QuoteNode(:as)) && a[3] isa Symbol ||
-            throw(CompileError("import-julia: esperava (import-julia Mod :as alias)"))
+            throw(CompileError("import-julia: expected (import-julia Mod :as alias)"))
         alias = kebab_to_snake(a[3])
     end
     Expr(:call, _R(@__MODULE__, :_import_julia), e.mod, path, QuoteNode(a[1]), QuoteNode(alias))
@@ -801,7 +801,7 @@ end
     _arity("dotimes", a, 1, typemax(Int))
     spec = a[1]
     _islist(spec) && length(spec.args) in (2, 3) && spec.args[1] isa Symbol ||
-        throw(CompileError("dotimes: (var n) esperado"))
+        throw(CompileError("dotimes: (var n) expected"))
     v = kebab_to_snake(spec.args[1])
     Expr(:for, Expr(:(=), v, Expr(:call, :(:), 0, Expr(:call, :-, compile_form(spec.args[2], e), 1))),
          _body_or_nil(a[2:end], _bind(e, [v])))
@@ -810,7 +810,7 @@ end
     _arity("dolist", a, 1, typemax(Int))
     spec = a[1]
     _islist(spec) && length(spec.args) in (2, 3) && spec.args[1] isa Symbol ||
-        throw(CompileError("dolist: (var seq) esperado"))
+        throw(CompileError("dolist: (var seq) expected"))
     v = kebab_to_snake(spec.args[1])
     Expr(:for, Expr(:(=), v, Expr(:call, _R(@__MODULE__, :_seq), compile_form(spec.args[2], e))), _body_or_nil(a[2:end], _bind(e, [v])))
 end
@@ -822,9 +822,9 @@ end
     Expr(:call, fc, (compile_form(x, e) for x in a[2:end-1])..., Expr(:..., compile_form(a[end], e)))
 end
 
-# broadcasting: (mapv f a b) e (map 'vector f a b) -> f.(a, b) (Expr(:., f, tuple));
-# operadores viram Expr(:., :+, tuple), e chamadas aninhadas fundem no Julia.
-# Semântica do Julia: tamanhos incompatíveis -> DimensionMismatch.
+# broadcasting: (mapv f a b) and (map 'vector f a b) -> f.(a, b) (Expr(:., f, tuple));
+# operators become Expr(:., :+, tuple), and nested calls fuse in Julia.
+# Julia semantics: incompatible sizes -> DimensionMismatch.
 function _broadcast(name, a, e)
     _arity(name, a, 2, typemax(Int))
     fc = compile_form(a[1], e)
@@ -836,9 +836,9 @@ end
     rt = isempty(a) ? nothing : a[1]
     if rt isa Expr && rt.head === :quote
         rt.args[1] === :vector && length(a) >= 3 || throw(CompileError(
-            "map: só (map 'vector f coll...) é suportado, veio $(print_str(rt))"))
+            "map: only (map 'vector f coll...) is supported, got $(print_str(rt))"))
         _broadcast("map", a[2:end], e)
-    else  # (map f coll): o map do Julia
+    else  # (map f coll): Julia's map
         Expr(:call, :map, (compile_form(x, e) for x in a)...)
     end
 end
@@ -850,9 +850,9 @@ end
          length(a) == 3 ? compile_form(a[3], e) : nothing)
 end
 
-# threading: (-> x (f a) g) = (g (f x a)); ->> põe x no fim.
+# threading: (-> x (f a) g) = (g (f x a)); ->> puts x at the end.
 function _thread(a, last::Bool)
-    isempty(a) && throw(CompileError("$(last ? "->>" : "->"): falta a expressão inicial"))
+    isempty(a) && throw(CompileError("$(last ? "->>" : "->"): initial expression missing"))
     acc = a[1]
     for step in a[2:end]
         acc = if _islist(step) && !isempty(step.args)
@@ -868,8 +868,8 @@ end
 
 # ---- quasiquote -------------------------------------------------------------
 
-# Constrói o código que, em tempo de execução, monta a forma com os unquotes
-# avaliados. `depth` conta quasiquotes aninhados.
+# Builds the code that, at run time, assembles the form with the unquotes
+# evaluated. `depth` counts nested quasiquotes.
 function _qq(x, depth, env)
     if x isa Expr
         if x.head === :unquote
@@ -903,10 +903,10 @@ end
 # ---- API --------------------------------------------------------------------
 
 """
-    eval_form(form, env=new_env()) -> valor
+    eval_form(form, env=new_env()) -> value
 
-Compila e avalia uma forma de topo em `env.mod`. Uma forma por vez: cada
-`defmacro`/`defun` precisa estar avaliado antes de a forma seguinte ser compilada
+Compiles and evaluates a top-level form in `env.mod`. One form at a time: each
+`defmacro`/`defun` must be evaluated before the next form is compiled
 (World Age).
 """
 function eval_form(form, env::CEnv=new_env())
@@ -919,7 +919,7 @@ function eval_form(form, env::CEnv=new_env())
     end
 end
 
-"Avalia todas as formas de `src`, uma por vez; devolve o valor da última."
+"Evaluates all the forms of `src`, one at a time; returns the value of the last."
 function eval_string(src::AbstractString, env::CEnv=new_env())
     r = nothing
     for f in read_all(src)

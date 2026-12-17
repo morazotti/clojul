@@ -1,12 +1,12 @@
-# Type stability do código do usuário: declarações dão tipo concreto ao Julia.
+# Type stability of user code: declarations give Julia a concrete type.
 using Test
 using Lia
 
-@testset "declarações: type stability" begin
+@testset "declarations: type stability" begin
     env = Lia.new_env()
     ev(src) = Lia.eval_string(src, env)
 
-    @testset "declare em parâmetros" begin
+    @testset "declare on parameters" begin
         ev("(defun dbl (x) (declare (fixnum x)) (* 2 x))")
         f = ev("dbl")
         @test @inferred(f(4)) === 8
@@ -16,7 +16,7 @@ using Lia
         @test @inferred(g(1.0, 2.0)) === 3.0
     end
 
-    @testset "ftype tipa o retorno" begin
+    @testset "ftype types the return" begin
         ev("(declaim (ftype (function (fixnum) double-float) half))")
         ev("(defun half (n) (/ n 2.0))")
         h = ev("half")
@@ -24,7 +24,7 @@ using Lia
         @test Base.return_types(h, (Int,))[1] === Float64
     end
 
-    @testset "the e declare local" begin
+    @testset "the and local declare" begin
         ev("(defun th (x) (declare (fixnum x)) (the fixnum (+ x 1)))")
         t = ev("th")
         @test @inferred(t(1)) === 2
@@ -33,7 +33,7 @@ using Lia
         @test @inferred(l(2)) === 3
     end
 
-    @testset "com safety 0 continua inferido" begin
+    @testset "with safety 0 it is still inferred" begin
         e2 = Lia.new_env()
         Lia.eval_string("(declaim (optimize (safety 0)))", e2)
         Lia.eval_string("(defun s (x) (declare (fixnum x)) (the fixnum (* x x)))", e2)
@@ -41,14 +41,14 @@ using Lia
         @test @inferred(s(3)) === 9
     end
 
-    @testset "sem declaração infere pelo argumento" begin
+    @testset "without declaration infers from the argument" begin
         ev("(defun plain (x) (* 2 x))")
         p = ev("plain")
         @test @inferred(p(2)) === 4
         @test @inferred(p(2.0)) === 4.0
     end
 
-    @testset "erros em runtime" begin
+    @testset "runtime errors" begin
         f = ev("dbl")
         @test_throws MethodError f("a")
         @test_throws TypeError ev("(the fixnum 3.5)")

@@ -1,13 +1,13 @@
-# Core científico (Prelude): sequências em Vector, arrays, hash tables, format.
+# Scientific core (Prelude): sequences on Vector, arrays, hash tables, format.
 using Test
 using Lia
 
 @testset "core" begin
     ev(s, env=new_env()) = eval_string(s, env)
 
-    @testset "sequências sobre Vector" begin
+    @testset "sequences on Vector" begin
         @test ev("(mapcar (lambda (x) (* x x)) #(1 2 3))") == [1, 4, 9]
-        @test ev("(mapcar + #(1 2 3) #(10 20))") == [11, 22]          # pára na mais curta
+        @test ev("(mapcar + #(1 2 3) #(10 20))") == [11, 22]          # stops at the shortest
         @test ev("(mapcar 1+ nil)") == []
         @test ev("(mapcar (lambda (x) (* x x)) (iota 4))") isa Vector{Int}
         @test ev("(filter (lambda (x) (> x 1)) #(1 2 3))") == [2, 3]
@@ -24,7 +24,7 @@ using Lia
         @test ev("(coerce #(1 2) 'float)") == [1.0, 2.0]
     end
 
-    @testset "acesso e predicados" begin
+    @testset "access and predicates" begin
         @test ev("(first #(7 8 9))") == 7
         @test ev("(second #(7 8 9))") == 8
         @test ev("(third #(7 8 9))") == 9
@@ -52,20 +52,20 @@ using Lia
         @test ev("(1+ 1)") == 2 && ev("(1- 1.5)") == 0.5
     end
 
-    @testset "predicados do usuário usam truthy (nil/false)" begin
-        # um predicado que devolve não-Bool: valor é verdadeiro, nil é falso
+    @testset "user predicates use truthy (nil/false)" begin
+        # a predicate that returns non-Bool: value is true, nil is false
         @test ev("(filter (lambda (x) (and (> x 1) x)) #(1 2 3))") == [2, 3]
         @test ev("(filter (lambda (x) nil) #(1 2))") == []
-        @test ev("(filter (lambda (x) 0) #(1 2))") == [1, 2]   # 0 é verdadeiro
+        @test ev("(filter (lambda (x) 0) #(1 2))") == [1, 2]   # 0 is true
         @test ev("(count-if (lambda (x) 0) #(1 2))") == 2
     end
 
-    @testset "reduce e sort" begin
+    @testset "reduce and sort" begin
         @test ev("(reduce + #(1 2 3 4))") == 10
         @test ev("(reduce + #(1 2 3) :initial-value 10)") == 16
         @test ev("(reduce - #(10 2 3))") == 5
         @test ev("(reduce - #(10 2 3) :from-end t)") == 11    # 10 - (2 - 3)
-        @test_throws MethodError ev("(reduce + nil)")         # sem inicial chama (f): Julia não tem +()
+        @test_throws MethodError ev("(reduce + nil)")         # without initial calls (f): Julia has no +()
         @test ev("(reduce + nil :initial-value 7)") == 7
         @test ev("(sort #(3 1 2))") == [1, 2, 3]
         @test ev("(sort #(3 1 2) >)") == [3, 2, 1]
@@ -73,19 +73,19 @@ using Lia
         v = [3, 1, 2]
         env = new_env(); Core.eval(env.mod, :(v = $v))
         ev("(sort v)", env)
-        @test v == [3, 1, 2]                                  # cópia, não destrutivo
+        @test v == [3, 1, 2]                                  # copy, non-destructive
         @test_throws ArgumentError ev("(reduce + #(1) :bogus 1)")
         @test_throws ArgumentError ev("(reduce + #(1) :initial-value)")
     end
 
-    @testset "funções de função" begin
+    @testset "higher-order functions" begin
         @test ev("((constantly 5) 1 2)") == 5
         @test ev("((complement evenp) 3)") == true
         @test ev("((compose 1+ 1+) 1)") == 3
         @test ev("(identity 4)") == 4
     end
 
-    @testset "números e arrays" begin
+    @testset "numbers and arrays" begin
         @test ev("(make-array 3)") == zeros(3)
         @test ev("(make-array 3 :initial-element 7)") == [7, 7, 7]
         @test ev("(make-array #(2 2) :element-type Int)") == zeros(Int, 2, 2)
@@ -102,7 +102,7 @@ using Lia
         @test_throws ArgumentError ev("(make-array 3 :foo 1)")
     end
 
-    @testset "álgebra linear e estatística" begin
+    @testset "linear algebra and statistics" begin
         @test ev("(dot #(1 2 3) #(4 5 6))") == 32
         @test ev("(norm #(3 4))") == 5.0
         @test ev("(det #2A((1 2) (3 4)))") ≈ -2.0
@@ -133,7 +133,7 @@ using Lia
         @test ev("(hash-table-count h)", env) == 0
     end
 
-    @testset "formas (macros): list, first, rest, append" begin
+    @testset "forms (macros): list, first, rest, append" begin
         env = new_env()
         @test ev("(first (list 1 2 3))") == 1
         @test ev("(rest (list 1 2 3))") == Expr(:list, 2, 3)
@@ -145,7 +145,7 @@ using Lia
         @test_throws ArgumentError ev("(first 5)")
     end
 
-    @testset "saída: format, princ, prin1" begin
+    @testset "output: format, princ, prin1" begin
         @test ev("(format nil \"x=~a y=~s~%\" \"a\" \"b\")") == "x=a y=\"b\"\n"
         @test ev("(format nil \"~d~~~f\" 3 2)") == "3~2.0"
         @test ev("(format nil \"sem diretivas\")") == "sem diretivas"
@@ -163,11 +163,11 @@ using Lia
         @test out == "oi\na\"a\"\n"
     end
 
-    @testset "importação no ambiente" begin
+    @testset "import into the environment" begin
         e1, e2 = new_env(), new_env()
-        # o usuário pode estender um nome do core com outra aridade; (defun first (x))
-        # com a mesma assinatura sobrescreveria o método do Prelude (compartilhado entre
-        # ambientes: limitação conhecida, veja docs/core.md)
+        # the user can extend a core name with another arity; (defun first (x))
+        # with the same signature would overwrite the Prelude method (shared between
+        # environments: known limitation, see docs/core.md)
         ev("(defun first (x y) (list x y))", e1)
         @test ev("(first 1 2)", e1) == Expr(:list, 1, 2)
         @test ev("(first #(1))", e1) == 1

@@ -1,5 +1,5 @@
-# Dirige bin/lia num pseudo-terminal: pty_driver.py HOME BIN 'JSON lista de teclas'
-# Imprime a saída bruta do terminal em stdout e o código de saída na última linha.
+# Drives bin/lia in a pseudo-terminal: pty_driver.py HOME BIN 'JSON list of keys'
+# Prints the raw terminal output to stdout and the exit code on the last line.
 import json, os, pty, select, sys, time
 
 home, binary, keys = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
@@ -23,15 +23,15 @@ def drain(secs, until=None):
                 return
             out += d
 
-drain(60, lambda o: "λia> ".encode() in o)           # espera o primeiro prompt
+drain(60, lambda o: "λia> ".encode() in o)           # wait for the first prompt
 for k in keys:
     mark = len(out)
     os.write(fd, k.encode())
     drain(0.6)
     if "\t" in k and k.endswith("\r"):
-        # o primeiro Tab carrega REPLCompletions e compila (dezenas de segundos);
-        # um Ctrl-D enviado antes disso é descartado pelo terminal. Espera a
-        # linha ser aceita (?2004l) e o prompt voltar (?2004h).
+        # the first Tab loads REPLCompletions and compiles (tens of seconds);
+        # a Ctrl-D sent before that is discarded by the terminal. Wait for the
+        # line to be accepted (?2004l) and the prompt to come back (?2004h).
         def _done(o):
             i = o.find(b"\x1b[?2004l", mark)
             return i >= 0 and b"\x1b[?2004h" in o[i:]

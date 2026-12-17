@@ -1,9 +1,9 @@
 using Test
 using Lia
 
-# Migração CL (épico oou): só os testes do reader e do modelo de dados rodam
-# por enquanto; os demais arquivos *_test.jl são da base Clojure e voltam
-# reescritos pelas issues seguintes.
+# CL migration (epic oou): only the reader and data model tests run
+# for now; the remaining *_test.jl files are from the Clojure base and come back
+# rewritten by the following issues.
 @testset "Lia" begin
     @test Lia isa Module
     include("reader_test.jl")

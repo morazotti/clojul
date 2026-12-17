@@ -1,11 +1,11 @@
 using Test
 using Lia
 
-@testset "interop: bordas" begin
+@testset "interop: edge cases" begin
     ev(src) = Lia.eval_string(src, Lia.new_env())
     msg(src) = try ev(src); "" catch e; sprint(showerror, e) end
 
-    @testset "valores e funções qualificados" begin
+    @testset "qualified values and functions" begin
         @test ev("Base.Math:pi") == π
         @test ev("(Base:max 1 2 3)") == 3
         @test ev("(Base.Math:cos 0.0)") == 1.0
@@ -39,15 +39,15 @@ using Lia
         @test_throws Lia.CompileError ev("(julia-type a b)")
     end
 
-    @testset "erros de símbolo inexistente" begin
+    @testset "errors for nonexistent symbols" begin
         @test_throws Lia.UndefinedSymbolError ev("(nao-definida-xyz 1)")
         @test_throws Lia.UndefinedSymbolError ev("(Base:nao_existe 1)")
         @test_throws Lia.UndefinedSymbolError ev("Base.Math:nada")
         @test occursin("nao_definida_xyz", msg("nao-definida-xyz"))
         @test occursin("Base", msg("Base:nada_aqui"))
-        # erro dentro de função definida: também UndefinedSymbolError
+        # error inside a defined function: also UndefinedSymbolError
         @test_throws Lia.UndefinedSymbolError ev("(defun f () (naoexiste 1)) (f)")
-        # outros erros Julia não são mascarados
+        # other Julia errors are not masked
         @test_throws BoundsError ev("(aref #(1 2) 5)")
         @test_throws DomainError ev("(Base:sqrt -1.0)")
         @test !(try ev("(Base:sqrt -1.0)") catch e e end isa Lia.UndefinedSymbolError)
