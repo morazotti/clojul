@@ -226,19 +226,58 @@ function _interactive_repl()
     repl(stdin, stdout; history=true)
 end
 
+"Directory of the user's environment (set by `setup_user_env!`)."
+const USER_ENV_DIR = Ref{String}("")
+
+"""
+    user_env_dir() -> String
+
+Directory of the user's package environment (where `lia--add` installs): the one
+`bin/lia` found (LIA_USER_ENV), or else Julia's global environment (`@v#.#`).
+"""
+function user_env_dir()
+    isempty(USER_ENV_DIR[]) && setup_user_env!()
+    USER_ENV_DIR[]
+end
+
+"""
+    setup_user_env!() -> String
+
+Stacks the user's environment (LIA_USER_ENV) on LOAD_PATH right after Lia's own
+(`"@"`), idempotently, so `using`/`import-julia` see its packages. Lia's environment
+wins on version conflicts. Without LIA_USER_ENV the user's environment is the global
+one, already on LOAD_PATH. Never touches Lia's Project.toml or Manifest.toml.
+"""
+function setup_user_env!()
+    dir = get(ENV, "LIA_USER_ENV", "")
+    if isempty(dir)
+        dir = dirname(Base.load_path_expand("@v#.#"))
+    else
+        dir = abspath(dir)
+        if !(dir in LOAD_PATH)
+            i = findfirst(==("@"), LOAD_PATH)
+            insert!(LOAD_PATH, i === nothing ? 1 : i + 1, dir)
+        end
+    end
+    USER_ENV_DIR[] = dir
+end
+
 const USAGE = """
-usage: lia [options] [file.lisp [args...]]
+usage: lia [--env=DIR] [options] [file.lisp [args...]]
   (no arguments)     starts the REPL (Tab completes \\alpha to α)
   file.lisp          runs the file
   -e EXPR            evaluates EXPR and prints the result
   -i file.lisp       runs the file and enters the REPL
   compile file.lisp [-o out.jl]
                      generates .jl modules (one per .lisp; (load ...) becomes include)
+  --env=DIR          user package environment (else JULIA_PROJECT, else Project.toml
+                     in the current directory, else Julia's global @v#.#)
   -h, --help         this help
 """
 
 "Entry point of `lia`; returns the exit code."
 function main(args::AbstractVector{<:AbstractString}=ARGS)
+    setup_user_env!()
     isempty(args) && (_interactive_repl(); return 0)
     a = args[1]
     a == "compile" && return compile_main(args[2:end])
