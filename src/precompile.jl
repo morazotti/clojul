@@ -1,10 +1,10 @@
-# Workload de PrecompileTools: roda o reader, o compilador, eval_form, o
-# core e o laço do REPL uma vez na pré-compilação do pacote, para que o
-# primeiro uso (TTFX) não pague a inferência/codegen deles.
+# PrecompileTools workload: runs the reader, the compiler, eval_form, the
+# core and the REPL loop once during package precompilation, so that the
+# first use (TTFX) does not pay for their inference/codegen.
 using PrecompileTools: @setup_workload, @compile_workload
 
-# Durante a pré-compilação só se pode avaliar em módulos do próprio pacote
-# (um Module() novo é fechado); o workload usa este, que fica vazio de uso.
+# During precompilation one can only evaluate in modules of the package itself
+# (a fresh Module() is closed); the workload uses this one, which stays unused otherwise.
 module Warmup end
 
 @setup_workload begin

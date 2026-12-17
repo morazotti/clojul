@@ -5,7 +5,7 @@ using Lia
     ev(src) = Lia.eval_string(src)
     cmp(src) = Lia.compile_form(read_string(src), Lia.new_env())
 
-    @testset "tabela" begin
+    @testset "table" begin
         @test jt("fixnum") == :Int && jt("double-float") == :Float64
         @test jt("single-float") == :Float32 && jt("string") == :String
         @test jt("character") == :Char && jt("t") == :Any && jt("null") == :Nothing
@@ -17,15 +17,15 @@ using Lia
         @test jt("(or fixnum null)") == :(Union{Int,Nothing})
     end
 
-    @testset "passagem direta" begin
+    @testset "direct pass-through" begin
         @test jt("Float64") == :Float64 && jt("Matrix") == :Matrix
         @test jt("(Vector Float64)") == :(Vector{Float64})
         @test jt("Base:Int") == read_string("Base:Int") |> x -> Expr(:., x.args[1], x.args[2])
     end
 
-    @testset "desconhecido avisa" begin
-        @test_logs (:warn, r"desconhecido") @test jt("foo-bar") == :Any
-        @test_logs (:warn, r"desconhecido") @test jt("(foo x)") == :Any
+    @testset "unknown warns" begin
+        @test_logs (:warn, r"unknown") @test jt("foo-bar") == :Any
+        @test_logs (:warn, r"unknown") @test jt("(foo x)") == :Any
     end
 
     @testset "the" begin
@@ -44,7 +44,7 @@ using Lia
         @test_throws MethodError Lia.eval_string("(dsq 3)", env)
         @test ev("((lambda (n) (declare (fixnum n)) (+ n 1)) 2)") == 3
         @test ev("(let ((x 1.0)) (declare (type double-float x)) (+ x 1))") == 2.0
-        @test ev("(let ((x 1)) (declare (type double-float x)) x)") === 1.0  # local tipado converte
+        @test ev("(let ((x 1)) (declare (type double-float x)) x)") === 1.0  # typed local converts
         @test ev("(let* ((x 1) (y 2)) (declare (fixnum x y)) (+ x y))") == 3
         @test ev("(defun f2 (a &optional (b 2)) (declare (fixnum a b)) (+ a b)) (f2 1)") == 3
         @test ev("(defun g (x) \"doc\" (declare (ignore x)) 5) (g 1)") == 5

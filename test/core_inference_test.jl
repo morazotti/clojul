@@ -1,4 +1,4 @@
-# Type stability do Prelude: com vetores tipados, a inferência dá tipo concreto.
+# Prelude type stability: with typed vectors, inference gives a concrete type.
 using Test
 using Lia
 
@@ -9,11 +9,11 @@ using Lia
     iv = [1, 2, 3]
     m = rand(3, 3)
     one_plus = getfield(P, Symbol("1+"))
-    # tipos de retorno inferidos de f(args...)
+    # return types inferred from f(args...)
     rt(f, args...) = Base.return_types(f, typeof.(args))[1]
 
-    # concretas: @inferred falha se o tipo inferido não for concreto
-    @testset "retorno concreto" begin
+    # concrete: @inferred fails if the inferred type is not concrete
+    @testset "concrete return" begin
         @test @inferred(P.mapcar(x -> 2x, v)) isa Vector{Float64}
         @test @inferred(P.mapcar(x -> 2x, iv)) isa Vector{Int}
         @test @inferred(P.mapcar((x, y) -> x + y, v, v)) isa Vector{Float64}
@@ -43,8 +43,8 @@ using Lia
         @test @inferred(P.make_array((2, 2))) isa Matrix{Float64}
     end
 
-    # nil é um valor possível: o retorno é Union{Nothing,T}, nunca Any
-    @testset "nil explícito (Union pequena)" begin
+    # nil is a possible value: the return is Union{Nothing,T}, never Any
+    @testset "explicit nil (small Union)" begin
         @test rt(P.first, v) == Union{Nothing,Float64}
         @test rt(P.last, v) == Union{Nothing,Float64}
         @test rt(P.find, 2.0, v) == Union{Nothing,Float64}
@@ -52,7 +52,7 @@ using Lia
         @test rt(P.member, 2.0, v) == Union{Nothing,Vector{Float64}}
     end
 
-    @testset "semântica preservada" begin
+    @testset "semantics preserved" begin
         @test P.mapcar(x -> x, nothing) == []
         @test P.mapcan(x -> [x, x], [1, 2]) == [1, 1, 2, 2]
         @test P.mapcan(x -> [x], Int[]) == Int[]

@@ -1,19 +1,19 @@
-# data: modelo de dados do dialeto CL e print_str.
+# data: data model of the CL dialect and print_str.
 #
-# Não há estruturas próprias: o reader devolve valores nativos do Julia.
+# There are no custom structures: the reader returns native Julia values.
 #
-#   símbolo    foo, foo-bar, +, ->     Symbol
-#   :alpha                             QuoteNode(:alpha) (avalia para o Symbol)
+#   symbol     foo, foo-bar, +, ->     Symbol
+#   :alpha                             QuoteNode(:alpha) (evaluates to the Symbol)
 #   (f a b)                            Expr(:list, :f, :a, :b)
 #   #(1 2 3)                           Vector{Any}
 #   #2A((1 2) (3 4))                   Array{Any,2}
-#   {:k v}                             Dict{Any,Any} (chaves lidas como formas)
+#   {:k v}                             Dict{Any,Any} (keys read as forms)
 #   Plot:plot                          Expr(:., :Plot, QuoteNode(:plot))
 #   x::T                               Expr(:list, :(::), :x, :T)
 #   'x  `x  ,x  ,@x                    Expr(:quote/:quasiquote/:unquote/:unquote_splice, x)
 #   nil / true / false                 nothing / true / false
 #
-# Vector, Dict e Array guardam formas; o compilador os avalia elemento a elemento.
+# Vector, Dict and Array hold forms; the compiler evaluates them element by element.
 
 # ---- kebab-case -> snake_case -----------------------------------------------
 
@@ -22,8 +22,8 @@ _isidchar(c::Char) = isletter(c) || isdigit(c) || c == '_'
 """
     kebab_to_snake(sym) -> Symbol
 
-Converte `foo-bar` em `foo_bar` ao gerar Expr. Só troca o '-' entre dois
-caracteres de identificador; `-`, `->`, `->>`, `1-` e `foo-` ficam como estão.
+Converts `foo-bar` to `foo_bar` when generating Expr. Only replaces the '-' between two
+identifier characters; `-`, `->`, `->>`, `1-` and `foo-` are left as they are.
 """
 function kebab_to_snake(s::Symbol)
     str = String(s)
@@ -96,7 +96,7 @@ function print_str(io::IO, x::Expr)
         print(io, QUOTE_PREFIX[x.head])
         print_str(io, x.args[1])
     else
-        show(io, x)   # código Julia: `:(1 + 2)`
+        show(io, x)   # Julia code: `:(1 + 2)`
     end
 end
 print_str(io::IO, x) = print(io, x)

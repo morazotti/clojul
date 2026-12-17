@@ -5,7 +5,7 @@ using Lia
     mk() = Lia.new_env()
     ev(env, s) = Lia.eval_string(s, env)
 
-    @testset "construtor, acessores e predicado" begin
+    @testset "constructor, accessors and predicate" begin
         env = mk()
         ev(env, "(defstruct ponto (x 0.0 :type double-float) y)")
         @test ev(env, "(ponto-x (make-ponto :x 1.5 :y 2))") == 1.5
@@ -16,14 +16,14 @@ using Lia
         @test ev(env, "(ponto-p 3)") === false
     end
 
-    @testset "tipos dos campos" begin
+    @testset "field types" begin
         env = mk()
         ev(env, "(defstruct ponto (x 0.0 :type double-float) y)")
         @test_throws MethodError ev(env, "(make-ponto :x \"a\")")
         @test_throws ArgumentError ev(env, "(make-ponto :x)")
     end
 
-    @testset "setf só em mutable" begin
+    @testset "setf only on mutable" begin
         env = mk()
         ev(env, "(defstruct ponto x)")
         @test_throws Lia.CompileError ev(env, "(setf (ponto-x (make-ponto)) 1)")
@@ -32,7 +32,7 @@ using Lia
         @test_throws Lia.CompileError ev(env, "(setf (cx-c (make-cx)) 1)")
     end
 
-    @testset "conc-name, tipo como especializador" begin
+    @testset "conc-name, type as specializer" begin
         env = mk()
         ev(env, "(defstruct (par (:conc-name p-)) a b)")
         @test ev(env, "(p-b (make-par :a 1 :b 2))") == 2
@@ -42,10 +42,10 @@ using Lia
         @test_throws MethodError ev(env, "((lambda (p::ponto3) 1) 5)")
     end
 
-    @testset "erros" begin
+    @testset "errors" begin
         env = mk()
         ev(env, "(defstruct ponto x)")
-        ev(env, "(defstruct ponto x)")   # idêntica: ok
+        ev(env, "(defstruct ponto x)")   # identical: ok
         @test_throws Lia.CompileError ev(env, "(defstruct ponto x y)")
         @test_throws Lia.CompileError ev(env, "(defstruct (q (:include ponto)) z)")
         @test_throws Lia.CompileError ev(env, "(defstruct r a a)")

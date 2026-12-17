@@ -5,7 +5,7 @@ using Lia
     ev(src) = Lia.eval_string(src)
     cmp(src) = Lia.compile_form(read_string(src), Lia.new_env())
 
-    @testset "tabela: demais nomes" begin
+    @testset "table: remaining names" begin
         @test jt("bignum") == :BigInt && jt("float") == :AbstractFloat
         @test jt("boolean") == :Bool && jt("symbol") == :Symbol
         @test jt("(complex double-float)") == :(Complex{Float64})
@@ -15,8 +15,8 @@ using Lia
         @test jt("(vector (vector fixnum))") == :(Vector{Vector{Int}})
     end
 
-    @testset "desconhecido" begin
-        @test_logs (:warn, r"desconhecido") @test jt("(simple-array double-float (a b))") == :Any
+    @testset "unknown" begin
+        @test_logs (:warn, r"unknown") @test jt("(simple-array double-float (a b))") == :Any
         @test_logs (:warn, r"foo") cmp("(the foo x)")
     end
 

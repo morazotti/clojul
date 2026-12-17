@@ -1,11 +1,11 @@
-# Bordas do core (Prelude): nil, tipos mistos, tamanhos diferentes, limites, erros.
+# Core (Prelude) edge cases: nil, mixed types, different sizes, bounds, errors.
 using Test
 using Lia
 
-@testset "core: bordas" begin
+@testset "core: edge cases" begin
     ev(s, env=new_env()) = eval_string(s, env)
 
-    @testset "nil é a sequência vazia" begin
+    @testset "nil is the empty sequence" begin
         for f in ("first", "second", "third", "last")
             @test ev("($f nil)") === nothing
         end
@@ -25,14 +25,14 @@ using Lia
         @test ev("(coerce nil 'vector)") == []
     end
 
-    @testset "tipos mistos e primeiro/segundo/terceiro curtos" begin
+    @testset "mixed types and short first/second/third" begin
         @test ev("(vector 1 \"a\" :k)") == Any[1, "a", :k]
         @test ev("(reverse (vector 1 \"a\" 2.5))") == Any[2.5, "a", 1]
         @test ev("(second #(1))") === nothing && ev("(third #(1 2))") === nothing
-        @test ev("(position 2.0 #(1 2 3))") == 2          # == numérico
+        @test ev("(position 2.0 #(1 2 3))") == 2          # == numeric
     end
 
-    @testset "predicados que devolvem não-Bool" begin
+    @testset "predicates that return non-Bool" begin
         @test ev("(remove-if (lambda (x) (and (> x 1) x)) #(1 2 3))") == [1]
         @test ev("(remove-if (lambda (x) nil) #(1 2))") == [1, 2]
         @test ev("(position-if (lambda (x) (and (> x 1) :sim)) #(1 2 3))") == 2
@@ -46,17 +46,17 @@ using Lia
         @test ev("(sort #(3 1 2) (lambda (a b) (and (< a b) :sim)))") == [1, 2, 3]
     end
 
-    @testset "mapcar com tamanhos diferentes" begin
+    @testset "mapcar with different sizes" begin
         @test ev("(mapcar + #(1 2 3) #(10 20 30) #(100 200))") == [111, 222]
         @test ev("(mapcar + #(1 2) nil)") == []
         @test ev("(mapcar list #(1 2) #(3 4))") == [Expr(:list, 1, 3), Expr(:list, 2, 4)]
         @test ev("(mapcan (lambda (x) (vector x x)) #(1 2))") == [1, 1, 2, 2]
         @test ev("(some (lambda (a b) (and (= a b) a)) #(1 2 3) #(0 2))") == 2
-        @test ev("(every == #(1 2 3) #(1 2))") == true     # pára na mais curta
-        @test ev("(mapc 1+ #(1 2))") == [1, 2]            # devolve a sequência
+        @test ev("(every == #(1 2 3) #(1 2))") == true     # stops at the shortest
+        @test ev("(mapc 1+ #(1 2))") == [1, 2]            # returns the sequence
     end
 
-    @testset "subseq e elt fora dos limites" begin
+    @testset "subseq and elt out of bounds" begin
         @test ev("(subseq #(1 2 3) 2 2)") == [2]
         @test ev("(subseq #(1 2 3) 3 2)") == []
         @test ev("(subseq #(1 2 3) 4)") == []
@@ -68,7 +68,7 @@ using Lia
         @test ev("(aref #2A((1 2) (3 4)) 2 1)") == 3
     end
 
-    @testset "reduce: palavras-chave" begin
+    @testset "reduce: keywords" begin
         @test ev("(reduce + #(5) )") == 5
         @test ev("(reduce list #(1 2 3))") == Expr(:list, Expr(:list, 1, 2), 3)
         @test ev("(reduce list #(1 2 3) :from-end t)") == Expr(:list, 1, Expr(:list, 2, 3))
@@ -80,7 +80,7 @@ using Lia
     end
 
     @testset "format" begin
-        @test ev("(format nil \"~A ~S\" \"a\" \"b\")") == "a \"b\""   # maiúsculas
+        @test ev("(format nil \"~A ~S\" \"a\" \"b\")") == "a \"b\""   # uppercase
         @test ev("(format nil \"~a\" nil)") == "nil"
         @test ev("(format nil \"~d\" 42)") == "42"
         @test ev("(format nil \"~f\" 3)") == "3.0"
@@ -105,7 +105,7 @@ using Lia
         @test ev("(array-dimensions (make-array 4))") == [4]
     end
 
-    @testset "Expr(:list) em first/rest/append" begin
+    @testset "Expr(:list) in first/rest/append" begin
         @test ev("(first (list))") === nothing
         @test ev("(rest (list))") == Expr(:list)
         @test ev("(rest (list 1))") == Expr(:list)
@@ -124,7 +124,7 @@ using Lia
         @test_throws ArgumentError ev("(coerce 1 'foo)")
     end
 
-    @testset "números, linspace, iota, random" begin
+    @testset "numbers, linspace, iota, random" begin
         @test ev("(iota 0)") == []
         @test ev("(iota 3 0.5 0.5)") == [0.5, 1.0, 1.5]
         @test ev("(linspace 1 3 3)") == [1.0, 2.0, 3.0]
@@ -135,7 +135,7 @@ using Lia
         @test ev("(1+ 1.5)") == 2.5
     end
 
-    @testset "hash tables e predicados" begin
+    @testset "hash tables and predicates" begin
         env = new_env()
         ev("(defvar h (make-hash-table))", env)
         @test ev("(hash-table-keys h)", env) == []
@@ -147,7 +147,7 @@ using Lia
         @test ev("(arrayp #2A((1)))") && !ev("(vectorp #2A((1)))")
     end
 
-    @testset "álgebra linear e estatística: erros" begin
+    @testset "linear algebra and statistics: errors" begin
         @test_throws DimensionMismatch ev("(dot #(1 2) #(1 2 3))")
         @test_throws Exception ev("(inv #2A((1 2) (2 4)))")
         @test_throws DimensionMismatch ev("(* #2A((1 2) (3 4)) #(1 2 3))")
@@ -157,7 +157,7 @@ using Lia
         @test ev("(median #(1 2 3 4))") == 2.5
     end
 
-    @testset "nomes do core não vazam e são importados" begin
+    @testset "core names do not leak and are imported" begin
         e = new_env()
         @test ev("(mapcar 1+ #(1))", e) == [2]
         @test !isdefined(Main, :mapcar)

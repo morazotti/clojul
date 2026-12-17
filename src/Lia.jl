@@ -1,9 +1,9 @@
 module Lia
 
-# Migração para o dialeto Common Lisp (épico oou): por ora o reader, o modelo
-# de dados, o compilador (forma -> Expr) e o core (Prelude). O loader, o
-# namespace e o REPL antigos (Clojure) ficam em src/ sem ser incluídos, até
-# serem substituídos pelas issues seguintes.
+# Migration to the Common Lisp dialect (epic oou): for now the reader, the data
+# model, the compiler (form -> Expr) and the core (Prelude). The old loader,
+# namespace and REPL (Clojure) stay in src/ without being included, until
+# they are replaced by the following issues.
 
 include("data.jl")
 include("reader.jl")
@@ -14,7 +14,7 @@ include("loader.jl")
 include("aot.jl")
 include("repl.jl")
 
-"Importa o core (Prelude) em `mod`: as funções de CL com nome em snake_case."
+"Imports the core (Prelude) into `mod`: the CL functions with snake_case names."
 function import_core!(mod::Module)
     Core.eval(mod, :(const __core__ = $Prelude))
     Core.eval(mod, Expr(:import, Expr(:(:), Expr(:., :., :__core__),
@@ -26,17 +26,17 @@ include("precompile.jl")
 """
     include_lisp(mod::Module, path)
 
-Carrega o `.lisp` `path` em `mod` compilando-o antes (AOT, como `lia compile`, mas
-em memória), avaliando cada forma em `mod`: a compilação e a avaliação ocorrem
-uma vez, na precompilação, e não ao carregar o pacote. Chamado no nível de topo de
-um pacote, o resultado entra no cache da precompilação; os `.lisp` (e os que eles carregam por
-`(load ...)`) viram dependências da precompilação (`include_dependency`).
-`path` relativo vale a partir do diretório de trabalho; em pacotes use
-`@include_lisp`, relativo ao arquivo-fonte.
+Loads the `.lisp` file `path` into `mod`, compiling it first (AOT, like `lia compile`, but
+in memory), evaluating each form in `mod`: compilation and evaluation happen
+once, at precompile time, not when the package is loaded. Called at the top level of
+a package, the result goes into the precompilation cache; the `.lisp` files (and those they load via
+`(load ...)`) become precompilation dependencies (`include_dependency`).
+A relative `path` is taken from the working directory; in packages use
+`@include_lisp`, which is relative to the source file.
 """
 function include_lisp(mod::Module, path::AbstractString)
     src = find_source(path; dirs=["."])
-    src === nothing && throw(CompileError("include_lisp: arquivo não encontrado: $path"))
+    src === nothing && throw(CompileError("include_lisp: file not found: $path"))
     _, srcs = try
         compile_inline(src, mod)
     catch e
@@ -52,12 +52,12 @@ end
 """
     @include_lisp "x.lisp"
 
-`include_lisp(@__MODULE__, ...)` com o caminho relativo ao arquivo que contém a
-chamada. Use no nível de topo de um módulo de um pacote Julia que dependa de Lia.
+`include_lisp(@__MODULE__, ...)` with the path relative to the file containing the
+call. Use at the top level of a module of a Julia package that depends on Lia.
 """
 macro include_lisp(path)
     dir = dirname(String(__source__.file))
-    path isa AbstractString || throw(ArgumentError("@include_lisp: esperava um caminho literal"))
+    path isa AbstractString || throw(ArgumentError("@include_lisp: expected a literal path"))
     Expr(:call, GlobalRef(@__MODULE__, :include_lisp), __module__, joinpath(dir, path))
 end
 

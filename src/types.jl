@@ -1,9 +1,9 @@
-# Especificadores de tipo CL -> tipos Julia (Expr/Symbol), e declarações
-# (declare (type T x...)). Usado por the, declare, x::T e pelo compilador.
+# CL type specifiers -> Julia types (Expr/Symbol), and declarations
+# (declare (type T x...)). Used by the, declare, x::T and by the compiler.
 #
-# Tabela fechada de nomes de CL; símbolos capitalizados (Int, Vector, Float64) e
-# Mod:Tipo passam direto; (Vector T) vira Vector{T}. Especificador desconhecido
-# gera aviso (não erro) e vira Any.
+# Closed table of CL names; capitalized symbols (Int, Vector, Float64) and
+# Mod:Type pass through; (Vector T) becomes Vector{T}. An unknown specifier
+# produces a warning (not an error) and becomes Any.
 
 const TYPE_TABLE = Dict{Symbol,Any}(
     :t => :Any, :null => :Nothing, :fixnum => :Int, :integer => :Integer,
@@ -15,13 +15,13 @@ const TYPE_TABLE = Dict{Symbol,Any}(
     :hash_table => :Dict, :vector => :Vector, :array => :Array,
     :simple_vector => :(Vector{Any}), :unsigned_byte => :UInt)
 
-# Declarações que não são de tipo: aceitas e ignoradas.
+# Declarations that are not type declarations: accepted and ignored.
 const NON_TYPE_DECLS = Set{Symbol}([:ignore, :ignorable, :optimize, :special, :inline,
     :notinline, :ftype, :dynamic_extent, :declaration])
 
-_type_warn(spec) = (@warn "especificador de tipo desconhecido: $(print_str(spec)); usando Any"; :Any)
+_type_warn(spec) = (@warn "unknown type specifier: $(print_str(spec)); using Any"; :Any)
 
-# Nomes de tipos de CL (kebab) -> chave da tabela.
+# CL type names (kebab) -> table key.
 _type_key(s::Symbol) = (k = kebab_to_snake(s); haskey(TYPE_TABLE, k) ? k : nothing)
 
 _is_dim(x) = x === Symbol("*") || x isa Integer
@@ -29,7 +29,7 @@ _is_dim(x) = x === Symbol("*") || x isa Integer
 """
     julia_type(spec) -> Symbol | Expr
 
-Traduz um especificador de tipo de CL para um tipo do Julia (como Expr).
+Translates a CL type specifier into a Julia type (as an Expr).
 """
 function julia_type(spec)
     if spec isa Symbol
@@ -74,10 +74,10 @@ function julia_type(spec)
 end
 
 """
-    parse_declarations(forms) -> (decls::Dict{Symbol,Any}, resto)
+    parse_declarations(forms) -> (decls::Dict{Symbol,Any}, rest)
 
-Separa os `(declare ...)` do início de `forms`. `decls` mapeia o nome (snake_case)
-de cada variável ao tipo Julia declarado por `(type T x...)` ou `(T x...)`.
+Splits the leading `(declare ...)` forms off `forms`. `decls` maps the (snake_case) name
+of each variable to the Julia type declared by `(type T x...)` or `(T x...)`.
 """
 function parse_declarations(forms)
     decls = Dict{Symbol,Any}()
@@ -85,17 +85,17 @@ function parse_declarations(forms)
     while i <= length(forms) && _islist(forms[i]) && _head(forms[i]) === :declare
         for d in forms[i].args[2:end]
             _islist(d) && !isempty(d.args) && d.args[1] isa Symbol ||
-                throw(CompileError("declare: declaração inválida $(print_str(d))"))
+                throw(CompileError("declare: invalid declaration $(print_str(d))"))
             h, rest = d.args[1], d.args[2:end]
             kebab_to_snake(h) in NON_TYPE_DECLS && continue
             if h === :type
-                isempty(rest) && throw(CompileError("declare: (type T var...) sem tipo"))
+                isempty(rest) && throw(CompileError("declare: (type T var...) without a type"))
                 T, vars = julia_type(rest[1]), rest[2:end]
             else
                 T, vars = julia_type(h), rest
             end
             for v in vars
-                v isa Symbol || throw(CompileError("declare: variável inválida $(print_str(v))"))
+                v isa Symbol || throw(CompileError("declare: invalid variable $(print_str(v))"))
                 decls[kebab_to_snake(v)] = T
             end
         end
@@ -104,12 +104,12 @@ function parse_declarations(forms)
     decls, forms[i:end]
 end
 
-# ---- defstruct: registro dos tipos e acessores definidos -------------------
+# ---- defstruct: registry of the defined types and accessors -------------------
 
-# nome Lisp (snake) -> nome do tipo Julia (CamelCase); usado por julia_type
-# para aceitar (x::ponto) / (the ponto x) além de Ponto.
+# Lisp name (snake) -> Julia type name (CamelCase); used by julia_type
+# to accept (x::ponto) / (the ponto x) in addition to Ponto.
 const STRUCT_TYPES = Dict{Symbol,Symbol}()
-# acessor (snake) -> (campo, mutável?); usado por setf.
+# accessor (snake) -> (field, mutable?); used by setf.
 const STRUCT_ACCESSORS = Dict{Symbol,Tuple{Symbol,Bool}}()
-# (módulo, tipo) -> assinatura, para recusar redefinição incompatível.
+# (module, type) -> signature, to reject an incompatible redefinition.
 const STRUCT_SIGS = Dict{Tuple{Module,Symbol},Any}()

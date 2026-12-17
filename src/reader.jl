@@ -1,14 +1,14 @@
-# reader: lê texto Common Lisp (Lisp-1, case-sensitive, Unicode) e devolve
-# formas feitas de valores nativos do Julia (veja data.jl).
+# reader: reads Common Lisp text (Lisp-1, case-sensitive, Unicode) and returns
+# forms made of native Julia values (see data.jl).
 #
-# - read_form(io)       lê uma forma de um stream (EOF -> erro, ou eof_value)
-# - read_string(s)      lê a primeira forma de uma string
-# - read_all(s)         lê todas as formas, em um Vector{Any}
+# - read_form(io)       reads one form from a stream (EOF -> error, or eof_value)
+# - read_string(s)      reads the first form of a string
+# - read_all(s)         reads all forms, into a Vector{Any}
 #
-# Açúcar: 'x -> (quote x); `x -> (quasiquote x); ,x -> (unquote x);
-# ,@x -> (unquote_splice x), todos como Expr. Comentários: ; e #| |# (aninhável).
-# Dispatch #: #'f (lido como f), #(...), #nA(...), #c(re im), #x #b #o, #\c.
-# Fora da v1: #+ #- #. #p.
+# Sugar: 'x -> (quote x); `x -> (quasiquote x); ,x -> (unquote x);
+# ,@x -> (unquote_splice x), all as Expr. Comments: ; and #| |# (nestable).
+# # dispatch: #'f (read as f), #(...), #nA(...), #c(re im), #x #b #o, #\c.
+# Out of scope for v1: #+ #- #. #p.
 
 struct ReaderError <: Exception
     msg::String
@@ -17,9 +17,9 @@ struct ReaderError <: Exception
 end
 
 Base.showerror(io::IO, e::ReaderError) =
-    print(io, "ReaderError: ", e.msg, " (linha ", e.line, ", coluna ", e.col, ")")
+    print(io, "ReaderError: ", e.msg, " (line ", e.line, ", column ", e.col, ")")
 
-# Stream com posição (linha/coluna, 1-based).
+# Stream with position (line/column, 1-based).
 mutable struct PosReader{T<:IO}
     io::T
     line::Int
@@ -44,11 +44,11 @@ end
 
 _err(r::PosReader, msg) = throw(ReaderError(msg, r.line, r.col))
 
-struct EofMark end   # fim do texto
+struct EofMark end   # end of text
 const EOF_MARK = EofMark()
-struct Discard end   # resultado de #| |# (nada lido)
+struct Discard end   # result of #| |# (nothing read)
 const DISCARD = Discard()
-struct Closer end    # o delimitador de fechamento esperado pelo contexto
+struct Closer end    # the closing delimiter expected by the context
 const CLOSE = Closer()
 
 _iswhite(c) = isspace(c)
@@ -77,7 +77,7 @@ function _read_token!(r::PosReader)
     String(take!(buf))
 end
 
-# Lê uma forma; devolve DISCARD para #| |# e CLOSE ao ver o fechamento esperado.
+# Reads a form; returns DISCARD for #| |# and CLOSE on seeing the expected closer.
 function _read_one!(r::PosReader, closer)
     _skip_ws!(r)
     c = _peek(r)
@@ -85,22 +85,22 @@ function _read_one!(r::PosReader, closer)
     if c in "[]"
         line, col = r.line, r.col
         _next!(r)
-        throw(ReaderError("colchetes não existem no dialeto; use #(...) para vetor", line, col))
+        throw(ReaderError("square brackets do not exist in the dialect; use #(...) for a vector", line, col))
     end
     if c in ")}"
         c == closer && return CLOSE
         line, col = r.line, r.col
         _next!(r)
-        throw(ReaderError("delimitador inesperado '$c'", line, col))
+        throw(ReaderError("unexpected delimiter '$c'", line, col))
     end
     _dispatch!(r, c)
 end
 
-# Lê a próxima forma de verdade (pulando comentários de bloco).
+# Reads the next actual form (skipping block comments).
 function _read_form!(r::PosReader, closer, what, line, col)
     while true
         x = _read_one!(r, closer)
-        x === EOF_MARK && throw(ReaderError("EOF dentro de $what", line, col))
+        x === EOF_MARK && throw(ReaderError("EOF inside $what", line, col))
         x === DISCARD && continue
         return x
     end
@@ -111,7 +111,7 @@ function _read_seq!(r::PosReader, closer, what)
     items = Any[]
     while true
         x = _read_one!(r, closer)
-        x === EOF_MARK && throw(ReaderError("EOF dentro de $what (aberto aqui); faltou '$closer'", line, col))
+        x === EOF_MARK && throw(ReaderError("EOF inside $what (opened here); missing '$closer'", line, col))
         x === CLOSE && (_next!(r); return items, line, col)
         x === DISCARD && continue
         push!(items, x)
@@ -120,10 +120,10 @@ end
 
 function _dispatch!(r::PosReader, c::Char)
     if c == '('
-        _next!(r); items, = _read_seq!(r, ')', "lista"); Expr(:list, items...)
+        _next!(r); items, = _read_seq!(r, ')', "list"); Expr(:list, items...)
     elseif c == '{'
-        _next!(r); items, line, col = _read_seq!(r, '}', "dicionário")
-        isodd(length(items)) && throw(ReaderError("dicionário precisa de número par de formas", line, col))
+        _next!(r); items, line, col = _read_seq!(r, '}', "dictionary")
+        isodd(length(items)) && throw(ReaderError("dictionary needs an even number of forms", line, col))
         d = Dict{Any,Any}()
         for i in 1:2:length(items)
             d[items[i]] = items[i+1]
@@ -156,26 +156,26 @@ end
 
 function _wrap_next!(r::PosReader, head)
     line, col = r.line, r.col
-    x = _read_form!(r, nothing, "forma após '$head'", line, col)
+    x = _read_form!(r, nothing, "form after '$head'", line, col)
     Expr(head, x)
 end
 
-# ---- dispatch # -------------------------------------------------------------
+# ---- # dispatch -------------------------------------------------------------
 
-# Os elementos de uma "sequência" para #nA: lista ou vetor.
+# The elements of a "sequence" for #nA: list or vector.
 _seq_items(x::Expr) = x.head === :list ? x.args : nothing
 _seq_items(x::Vector) = x
 _seq_items(x) = nothing
 
 function _read_array!(r::PosReader, n::Int, line, col)
-    n >= 1 || throw(ReaderError("#nA precisa de n >= 1", line, col))
-    x = _read_form!(r, nothing, "forma após #$(n)A", line, col)
-    _seq_items(x) === nothing && throw(ReaderError("#$(n)A espera uma lista de elementos", line, col))
+    n >= 1 || throw(ReaderError("#nA needs n >= 1", line, col))
+    x = _read_form!(r, nothing, "form after #$(n)A", line, col)
+    _seq_items(x) === nothing && throw(ReaderError("#$(n)A expects a list of elements", line, col))
     dims = Int[]
     cur = x
     for k in 1:n
         items = _seq_items(cur)
-        items === nothing && throw(ReaderError("#$(n)A: faltam níveis de aninhamento (nível $k)", line, col))
+        items === nothing && throw(ReaderError("#$(n)A: missing nesting levels (level $k)", line, col))
         push!(dims, length(items))
         k < n && (isempty(items) ? (dims = vcat(dims, zeros(Int, n - k)); break) : (cur = items[1]))
     end
@@ -183,7 +183,7 @@ function _read_array!(r::PosReader, n::Int, line, col)
     function fill_level!(sub, depth, idx)
         items = _seq_items(sub)
         (items === nothing || length(items) != dims[depth]) &&
-            throw(ReaderError("#$(n)A: dimensões irregulares (nível $depth)", line, col))
+            throw(ReaderError("#$(n)A: irregular dimensions (level $depth)", line, col))
         for (i, it) in enumerate(items)
             depth == n ? (a[idx..., i] = it) : fill_level!(it, depth + 1, (idx..., i))
         end
@@ -196,7 +196,7 @@ end
 function _read_radix!(r::PosReader, base::Int, line, col, name)
     tok = _read_token!(r)
     v = tryparse(BigInt, tok; base=base)
-    v === nothing && throw(ReaderError("número inválido após #$name: $tok", line, col))
+    v === nothing && throw(ReaderError("invalid number after #$name: $tok", line, col))
     typemin(Int) <= v <= typemax(Int) ? Int(v) : v
 end
 
@@ -206,11 +206,11 @@ function _read_hash!(r::PosReader)
     c = _peek(r)
     if c == '('
         _next!(r)
-        items, = _read_seq!(r, ')', "vetor")
+        items, = _read_seq!(r, ')', "vector")
         convert(Vector{Any}, items)
     elseif c == '\''
         _next!(r)
-        _read_form!(r, nothing, "forma após #'", line, col)
+        _read_form!(r, nothing, "form after #'", line, col)
     elseif c == '|'
         _next!(r)
         _skip_block_comment!(r, line, col)
@@ -224,16 +224,16 @@ function _read_hash!(r::PosReader)
             write(buf, _next!(r))
         end
         n = parse(Int, String(take!(buf)))
-        _peek(r) in ('A', 'a') || throw(ReaderError("dispatch '#$n' não suportado (só #nA)", line, col))
+        _peek(r) in ('A', 'a') || throw(ReaderError("dispatch '#$n' not supported (only #nA)", line, col))
         _next!(r)
         _read_array!(r, n, line, col)
     elseif c in ('c', 'C')
         _next!(r)
-        _peek(r) == '(' || throw(ReaderError("#c espera uma lista (#c(re im))", line, col))
+        _peek(r) == '(' || throw(ReaderError("#c expects a list (#c(re im))", line, col))
         _next!(r)
-        items, = _read_seq!(r, ')', "número complexo")
+        items, = _read_seq!(r, ')', "complex number")
         (length(items) == 2 && all(x -> x isa Real, items)) ||
-            throw(ReaderError("#c espera dois números reais (#c(re im))", line, col))
+            throw(ReaderError("#c expects two real numbers (#c(re im))", line, col))
         Complex(items[1], items[2])
     elseif c in ('x', 'X')
         _next!(r); _read_radix!(r, 16, line, col, "x")
@@ -242,17 +242,17 @@ function _read_hash!(r::PosReader)
     elseif c in ('o', 'O')
         _next!(r); _read_radix!(r, 8, line, col, "o")
     else
-        throw(ReaderError("dispatch '#$(c === nothing ? "" : c)' não suportado", line, col))
+        throw(ReaderError("dispatch '#$(c === nothing ? "" : c)' not supported", line, col))
     end
 end
 
-# #| ... |# com aninhamento; o "#|" inicial já foi consumido.
+# #| ... |# with nesting; the initial "#|" has already been consumed.
 function _skip_block_comment!(r::PosReader, line, col)
     depth = 1
     prev = nothing
     while depth > 0
         c = _next!(r)
-        c === nothing && throw(ReaderError("EOF dentro de comentário de bloco (aberto aqui)", line, col))
+        c === nothing && throw(ReaderError("EOF inside block comment (opened here)", line, col))
         if prev == '|' && c == '#'
             depth -= 1
             prev = nothing
@@ -265,7 +265,7 @@ function _skip_block_comment!(r::PosReader, line, col)
     end
 end
 
-# ---- strings e caracteres ---------------------------------------------------
+# ---- strings and characters ---------------------------------------------------
 
 function _read_string!(r::PosReader)
     line, col = r.line, r.col
@@ -273,21 +273,21 @@ function _read_string!(r::PosReader)
     buf = IOBuffer()
     while true
         c = _next!(r)
-        c === nothing && throw(ReaderError("EOF dentro de string (aberta aqui)", line, col))
+        c === nothing && throw(ReaderError("EOF inside string (opened here)", line, col))
         c == '"' && return String(take!(buf))
         if c == '\\'
             e = _next!(r)
-            e === nothing && throw(ReaderError("EOF dentro de string (aberta aqui)", line, col))
+            e === nothing && throw(ReaderError("EOF inside string (opened here)", line, col))
             if e == 'u'
                 hex = String([something(_next!(r), ' ') for _ in 1:4])
                 hex = replace(hex, '"' => '?')
                 n = tryparse(UInt32, hex; base=16)
-                n === nothing && _err(r, "escape \\u inválido: \\u$hex")
+                n === nothing && _err(r, "invalid \\u escape: \\u$hex")
                 write(buf, Char(n))
             else
                 esc = e == 'n' ? '\n' : e == 't' ? '\t' : e == 'r' ? '\r' :
                       e == '0' ? '\0' : e in "\"\\" ? e : nothing
-                esc === nothing && _err(r, "escape inválido em string: \\$e")
+                esc === nothing && _err(r, "invalid escape in string: \\$e")
                 write(buf, esc)
             end
         else
@@ -300,10 +300,10 @@ const NAMED_CHARS = Dict("newline" => '\n', "linefeed" => '\n', "space" => ' ', 
                          "return" => '\r', "backspace" => '\b', "page" => '\f',
                          "rubout" => '\x7f', "delete" => '\x7f', "nul" => '\0', "null" => '\0')
 
-# #\c: o "#\" já foi consumido. O primeiro caractere vale mesmo se for delimitador.
+# #\c: the "#\" has already been consumed. The first character counts even if it is a delimiter.
 function _read_char!(r::PosReader, line, col)
     first = _next!(r)
-    first === nothing && throw(ReaderError("EOF depois de '#\\'", line, col))
+    first === nothing && throw(ReaderError("EOF after '#\\'", line, col))
     buf = IOBuffer()
     write(buf, first)
     while !_isterminating(_peek(r))
@@ -316,10 +316,10 @@ function _read_char!(r::PosReader, line, col)
         n = tryparse(UInt32, tok[2:end]; base=16)
         n !== nothing && isvalid(Char, n) && return Char(n)
     end
-    throw(ReaderError("caractere desconhecido: #\\$tok", line, col))
+    throw(ReaderError("unknown character: #\\$tok", line, col))
 end
 
-# ---- átomos -----------------------------------------------------------------
+# ---- atoms -----------------------------------------------------------------
 
 _isdig(c) = '0' <= c <= '9'
 
@@ -327,7 +327,7 @@ const INT_RE = r"^[+-]?\d+$"
 const FLOAT_RE = r"^[+-]?(\d+\.\d*|\.\d+|\d+)([eE][+-]?\d+)?$"
 const FLOAT32_RE = r"^[+-]?(\d+\.?\d*|\.\d+)f[+-]?\d+$"
 
-# Número ou nothing (então o token é um símbolo, como `1+` ou `-`).
+# A number or nothing (then the token is a symbol, such as `1+` or `-`).
 function _parse_number(tok::String, line=0, col=0)
     if occursin(INT_RE, tok)
         return something(tryparse(Int, tok), parse(BigInt, tok))
@@ -340,16 +340,16 @@ function _parse_number(tok::String, line=0, col=0)
 end
 
 function _finite(x, tok, line, col)
-    (x === nothing || isinf(x)) && throw(ReaderError("número fora do intervalo: $tok", line, col))
+    (x === nothing || isinf(x)) && throw(ReaderError("number out of range: $tok", line, col))
     x
 end
 
 _list(args...) = Expr(:list, args...)
 
-# Caminho Plot:plot -> Expr(:., :Plot, QuoteNode(:plot)); A:B:c aninha à esquerda.
+# Path Plot:plot -> Expr(:., :Plot, QuoteNode(:plot)); A:B:c nests to the left.
 function _path(tok::AbstractString, r::PosReader, line, col)
     parts = split(tok, ':'; keepempty=true)
-    any(isempty, parts) && throw(ReaderError("símbolo inválido: $tok", line, col))
+    any(isempty, parts) && throw(ReaderError("invalid symbol: $tok", line, col))
     ex = Symbol(parts[1])
     for p in parts[2:end]
         ex = Expr(:., ex, QuoteNode(Symbol(p)))
@@ -360,7 +360,7 @@ end
 function _read_atom!(r::PosReader)
     line, col = r.line, r.col
     tok = _read_token!(r)
-    isempty(tok) && throw(ReaderError("caractere inesperado '$(_next!(r))'", line, col))
+    isempty(tok) && throw(ReaderError("unexpected character '$(_next!(r))'", line, col))
     c = tok[1]
     if _isdig(c) || (length(tok) > 1 && c in "+-." && (_isdig(tok[2]) || (tok[2] == '.' && length(tok) > 2 && _isdig(tok[3]))))
         n = _parse_number(tok, line, col)
@@ -374,13 +374,13 @@ function _read_atom!(r::PosReader)
     if (i = findfirst("::", tok)) !== nothing
         left = tok[1:prevind(tok, first(i))]
         right = tok[nextind(tok, last(i)):end]
-        (isempty(right) || startswith(right, ":")) && throw(ReaderError("anotação de tipo inválida: $tok", line, col))
+        (isempty(right) || startswith(right, ":")) && throw(ReaderError("invalid type annotation: $tok", line, col))
         T = _path(right, r, line, col)
         isempty(left) && return _list(Symbol("::"), T)
         return _list(Symbol("::"), _path(left, r, line, col), T)
     end
     if c == ':'
-        length(tok) == 1 && throw(ReaderError("keyword inválida: $tok", line, col))
+        length(tok) == 1 && throw(ReaderError("invalid keyword: $tok", line, col))
         return QuoteNode(Symbol(tok[2:end]))
     end
     occursin(':', tok) && return _path(tok, r, line, col)
@@ -392,14 +392,14 @@ end
 """
     read_form(io; eof_error=true, eof_value=nothing)
 
-Lê uma forma de `io` (um `IO` ou um `PosReader`). No EOF antes de qualquer
-forma, lança `ReaderError` se `eof_error`, senão devolve `eof_value`.
+Reads a form from `io` (an `IO` or a `PosReader`). At EOF before any
+form, throws `ReaderError` if `eof_error`, otherwise returns `eof_value`.
 """
 function read_form(r::PosReader; eof_error::Bool=true, eof_value=nothing)
     while true
         x = _read_one!(r, nothing)
         if x === EOF_MARK
-            eof_error && throw(ReaderError("EOF: nenhuma forma para ler", r.line, r.col))
+            eof_error && throw(ReaderError("EOF: no form to read", r.line, r.col))
             return eof_value
         end
         x === DISCARD && continue

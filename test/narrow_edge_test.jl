@@ -1,20 +1,20 @@
-# Bordas de narrow/widen/coerce.
+# Edge cases of narrow/widen/coerce.
 using Test
 using Lia
 
-@testset "narrow bordas" begin
+@testset "narrow edge cases" begin
     N = Lia.Prelude.narrow
     W = Lia.Prelude.widen
     ev(s, env=new_env()) = eval_string(s, env)
 
-    @testset "vazios" begin
+    @testset "empties" begin
         @test N(Any[]) isa Vector
         @test isempty(N(Any[]))
         @test N(Dict{Any,Any}()) isa AbstractDict
         @test isempty(N(Dict{Any,Any}()))
     end
 
-    @testset "promoção numérica" begin
+    @testset "numeric promotion" begin
         @test N(Any[1, 2.0f0]) isa Vector{Float32}
         @test N(Any[1, 2.5, 3//2]) isa Vector{Float64}
         @test N(Any[1, 2im]) isa Vector{Complex{Int}}
@@ -22,7 +22,7 @@ using Lia
         @test N(Any[1.5, 2.5]) == [1.5, 2.5]
     end
 
-    @testset "mistos e nil" begin
+    @testset "mixed and nil" begin
         @test N(Any[1, nothing]) isa Vector
         @test eltype(N(Any[1, nothing])) == Union{Int,Nothing} || eltype(N(Any[1, nothing])) === Any
         @test N(Any[1, nothing]) == Any[1, nothing]
@@ -30,12 +30,12 @@ using Lia
         @test N(Any['a', 'b']) isa Vector{Char}
         @test N(Any[:a, :b]) isa Vector{Symbol}
         @test N(Any[true, false]) isa Vector{Bool}
-        # Bool não é número no Lia: não deve virar 1 ao misturar com Int
+        # Bool is not a number in Lia: it must not become 1 when mixed with Int
         r = N(Any[true, 1])
         @test r[1] === true
     end
 
-    @testset "identidade e não mutação" begin
+    @testset "identity and non-mutation" begin
         v = [1.0, 2.0]
         @test N(v) === v
         a = Any[1, 2]
@@ -44,14 +44,14 @@ using Lia
         @test a == Any[1, 2]
         @test r isa Vector{Int}
         r[1] = 99
-        @test a[1] == 1   # cópia, não alias
+        @test a[1] == 1   # copy, not alias
         @test N(nothing) === nothing
         @test N("abc") == "abc"
         @test N(:x) === :x
         @test N(1:3) == 1:3
     end
 
-    @testset "matriz" begin
+    @testset "matrix" begin
         @test N(Matrix{Any}([1 2.5; 3 4])) isa Matrix{Float64}
         m = N(Matrix{Any}([1 2; 3 4]))
         @test size(m) == (2, 2) && m == [1 2; 3 4]
@@ -75,13 +75,13 @@ using Lia
         @test r[1] isa Vector{Float64}
         @test r[2][1] isa Vector{Int}
         @test r[2] isa Vector{Vector{Int}}
-        # sem :deep o interior fica
+        # without :deep the interior stays
         @test N(v)[1] isa Vector{Any}
-        # dict dentro de vetor
+        # dict inside a vector
         @test N(Any[Dict{Any,Any}("a" => 1)], Symbol("deep"), true)[1] isa Dict{String,Int}
     end
 
-    @testset "erros de argumento" begin
+    @testset "argument errors" begin
         @test_throws ArgumentError N(Any[1], Symbol("deep"))
         @test_throws ArgumentError N(Any[1], Symbol("foo"), true)
     end
@@ -117,11 +117,11 @@ using Lia
     end
 end
 
-@testset "coerce bordas" begin
+@testset "coerce edge cases" begin
     ev(s, env=new_env()) = eval_string(s, env)
     @test ev("(coerce #(1 2) '(vector double-float))") == [1.0, 2.0]
     @test ev("(coerce #() '(vector double-float))") isa Vector{Float64}
     @test_throws InexactError ev("(coerce #(1.5 2.5) '(vector fixnum))")
     @test ev("(coerce 1 'double-float)") === 1.0
-    @test_throws ArgumentError ev("(coerce 3 '(nao-existe double-float))")
+    @test_throws ArgumentError ev("(coerce 3 '(nonexistent double-float))")
 end

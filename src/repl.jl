@@ -1,34 +1,34 @@
-# REPL e linha de comando.
+# REPL and command line.
 #
-# - repl(in, out)    laço ler-avaliar-imprimir; entrada incompleta continua lendo
-# - repl_tty()       REPL com edição de linha e Tab (\alpha<TAB> -> α)
-# - main(args)       ponto de entrada de `lia` (bin/lia)
+# - repl(in, out)    read-eval-print loop; incomplete input keeps reading
+# - repl_tty()       REPL with line editing and Tab (\alpha<TAB> -> α)
+# - main(args)       entry point of `lia` (bin/lia)
 #
-# O REPL mantém *1, *2, *3 (últimos resultados) e *e (último erro) como globais
-# do módulo do ambiente. Erros nunca encerram o laço.
+# The REPL keeps *1, *2, *3 (last results) and *e (last error) as globals
+# of the environment module. Errors never end the loop.
 
 using REPL
 
-"Ambiente global do REPL e da linha de comando (um módulo `user`)."
+"Global environment of the REPL and the command line (a `user` module)."
 const USER_ENV = Ref{CEnv}()
 user_env() = isassigned(USER_ENV) ? USER_ENV[] : (USER_ENV[] = new_env(Module(:user)))
 
-"Descarta o ambiente global; o próximo uso cria outro."
+"Discards the global environment; the next use creates a new one."
 reset_env!() = (USER_ENV[] = new_env(Module(:user)))
 
 """
     input_complete(text) -> Bool
 
-`false` se `text` termina no meio de uma forma (parênteses, string ou comentário
-de bloco abertos), ou seja, o REPL deve continuar lendo; erros de leitura reais
-contam como completos (serão reportados na avaliação).
+`false` if `text` ends in the middle of a form (open parentheses, string or block
+comment), i.e. the REPL should keep reading; real read errors count as
+complete (they will be reported on evaluation).
 """
 function input_complete(text::AbstractString)
     try
         read_all(text)
         true
     catch e
-        e isa ReaderError && (startswith(e.msg, "EOF dentro de") || startswith(e.msg, "EOF depois de")) ? false : true
+        e isa ReaderError && (startswith(e.msg, "EOF inside") || startswith(e.msg, "EOF after")) ? false : true
     end
 end
 
@@ -54,7 +54,7 @@ function _record_error!(env::CEnv, e)
     _set_var!(env, _REPL_VARS[4], e)
 end
 
-"Avalia o texto (uma ou mais formas) no REPL: imprime cada resultado, guarda *1/*e."
+"Evaluates the text (one or more forms) in the REPL: prints each result, stores *1/*e."
 function _repl_eval(text::AbstractString, out::IO, err::IO, env::CEnv)
     r = PosReader(IOBuffer(text))
     while true
@@ -68,12 +68,12 @@ function _repl_eval(text::AbstractString, out::IO, err::IO, env::CEnv)
             e isa InterruptException && rethrow()
             println(err, error_message(e))
             _record_error!(env, e)
-            e isa ReaderError && return   # o leitor não se recupera no meio da forma
+            e isa ReaderError && return   # the reader does not recover in the middle of a form
         end
     end
 end
 
-# função, não const: homedir() em tempo de pré-compilação ficaria gravado no pacote
+# function, not const: homedir() at precompile time would be baked into the package
 history_file() = joinpath(homedir(), ".lia_history")
 const HISTORY_SEP = "\n\x01\n"
 
@@ -84,7 +84,7 @@ function _save_history(hist)
         write(history_file(), join(Base.last(hist, 500), HISTORY_SEP))
     catch e
         e isa InterruptException && rethrow()
-        @warn "não foi possível gravar o histórico" HISTORY_FILE=history_file() exception=e
+        @warn "could not write the history" HISTORY_FILE=history_file() exception=e
     end
 end
 
@@ -93,9 +93,9 @@ const QUIT_INPUTS = (":quit", ":q", "(exit)", "(quit)")
 """
     repl(input=stdin, out=stdout; err=out, prompt=true, history=false, env=user_env())
 
-Laço do REPL. Lê linhas; se a forma está incompleta, continua lendo (prompt de
-continuação). `:quit`, `(exit)` ou EOF encerram. Erros são impressos em `err` e
-o laço segue. Com `history`, as entradas vão para ~/.lia_history.
+REPL loop. Reads lines; if the form is incomplete, keeps reading (continuation
+prompt). `:quit`, `(exit)` or EOF end it. Errors are printed to `err` and
+the loop continues. With `history`, entries go to ~/.lia_history.
 """
 function repl(input::IO=stdin, out::IO=stdout; err::IO=out, prompt::Bool=true,
               history::Bool=false, env::CEnv=user_env())
@@ -108,7 +108,7 @@ function repl(input::IO=stdin, out::IO=stdout; err::IO=out, prompt::Bool=true,
             flush(out)
         end
         if eof(input)
-            isempty(buf) || _repl_eval(buf, out, err, env)   # termina no meio de uma forma
+            isempty(buf) || _repl_eval(buf, out, err, env)   # ends in the middle of a form
             prompt && println(out)
             break
         end
@@ -131,12 +131,12 @@ end
 # ---- Tab: \alpha<TAB> -> α --------------------------------------------------
 
 """
-    latex_completions(before) -> (candidatos, parcial)
+    latex_completions(before) -> (candidates, partial)
 
-Completa o token `\\...` que termina em `before` (o texto antes do cursor) com
-`REPL.REPLCompletions.latex_symbols` (`\\alpha` -> `α`) e `emoji_symbols`
-(`\\:smile:`). Sem token com barra invertida, devolve `([], "")`. Com nome
-exato, um candidato (o símbolo); com prefixo, os nomes que o completam.
+Completes the `\\...` token ending at `before` (the text before the cursor) with
+`REPL.REPLCompletions.latex_symbols` (`\\alpha` -> `α`) and `emoji_symbols`
+(`\\:smile:`). With no backslash token, returns `([], "")`. With an exact
+name, one candidate (the symbol); with a prefix, the names that complete it.
 """
 function latex_completions(before::AbstractString)
     m = match(r"\\[^\s()\[\]{}\"'`,;\\]*$", before)
@@ -153,7 +153,7 @@ function latex_completions(before::AbstractString)
     sort!(cands), tok
 end
 
-"Provedor de completion do REPL: só símbolos LaTeX/emoji (`\\alpha<TAB>`)."
+"REPL completion provider: only LaTeX/emoji symbols (`\\alpha<TAB>`)."
 struct LiaCompletions <: REPL.LineEdit.CompletionProvider end
 
 function REPL.LineEdit.complete_line(::LiaCompletions, s::REPL.LineEdit.PromptState; hint::Bool=false)
@@ -168,10 +168,10 @@ REPL.LineEdit.complete_line(c::LiaCompletions, s::REPL.LineEdit.PromptState, ::M
 """
     repl_tty(; history=true, env=user_env())
 
-REPL interativo com edição de linha (REPL.LineEdit do stdlib): setas, Home/End,
-Ctrl-A/E/K/U/W, histórico com cima/baixo e Ctrl-R, e Tab completando `\\alpha`
-em `α`. Enter com a forma incompleta insere uma nova linha. Ctrl-D (linha vazia)
-sai; Ctrl-C descarta a linha. Só deve ser usado quando stdin e stdout são terminais.
+Interactive REPL with line editing (stdlib REPL.LineEdit): arrows, Home/End,
+Ctrl-A/E/K/U/W, history with up/down and Ctrl-R, and Tab completing `\\alpha`
+to `α`. Enter on an incomplete form inserts a new line. Ctrl-D (empty line)
+exits; Ctrl-C discards the line. Should only be used when stdin and stdout are terminals.
 """
 function repl_tty(; history::Bool=true, env::CEnv=user_env())
     term = REPL.Terminals.TTYTerminal(get(ENV, "TERM", "dumb"), stdin, stdout, stderr)
@@ -213,31 +213,31 @@ function repl_tty(; history::Bool=true, env::CEnv=user_env())
     nothing
 end
 
-"REPL de `lia` sem argumentos: com edição de linha em terminal, simples em pipe."
+"REPL of `lia` with no arguments: with line editing on a terminal, plain on a pipe."
 function _interactive_repl()
     if stdin isa Base.TTY && stdout isa Base.TTY
         try
             return repl_tty()
         catch e
             e isa InterruptException && rethrow()
-            println(stderr, "lia: edição de linha indisponível (", sprint(showerror, e), "); usando REPL simples")
+            println(stderr, "lia: line editing unavailable (", sprint(showerror, e), "); using plain REPL")
         end
     end
     repl(stdin, stdout; history=true)
 end
 
 const USAGE = """
-uso: lia [opções] [arquivo.lisp [args...]]
-  (sem argumentos)   inicia o REPL (Tab completa \\alpha em α)
-  arquivo.lisp       executa o arquivo
-  -e EXPR            avalia EXPR e imprime o resultado
-  -i arquivo.lisp    executa o arquivo e entra no REPL
-  compile arq.lisp [-o saida.jl]
-                     gera módulos .jl (um por .lisp; (load ...) vira include)
-  -h, --help         esta ajuda
+usage: lia [options] [file.lisp [args...]]
+  (no arguments)     starts the REPL (Tab completes \\alpha to α)
+  file.lisp          runs the file
+  -e EXPR            evaluates EXPR and prints the result
+  -i file.lisp       runs the file and enters the REPL
+  compile file.lisp [-o out.jl]
+                     generates .jl modules (one per .lisp; (load ...) becomes include)
+  -h, --help         this help
 """
 
-"Ponto de entrada de `lia`; devolve o código de saída."
+"Entry point of `lia`; returns the exit code."
 function main(args::AbstractVector{<:AbstractString}=ARGS)
     isempty(args) && (_interactive_repl(); return 0)
     a = args[1]
@@ -247,7 +247,7 @@ function main(args::AbstractVector{<:AbstractString}=ARGS)
         print(USAGE)
         return 0
     elseif a == "-e"
-        length(args) >= 2 || (println(stderr, "lia: -e precisa de uma expressão"); return 2)
+        length(args) >= 2 || (println(stderr, "lia: -e needs an expression"); return 2)
         try
             r = PosReader(IOBuffer(args[2]))
             while (f = read_form(r; eof_error=false, eof_value=EOF_MARK)) !== EOF_MARK
@@ -260,12 +260,12 @@ function main(args::AbstractVector{<:AbstractString}=ARGS)
         end
         return 0
     elseif a == "-i"
-        length(args) >= 2 || (println(stderr, "lia: -i precisa de um arquivo"); return 2)
+        length(args) >= 2 || (println(stderr, "lia: -i needs a file"); return 2)
         ok = load_file(args[2], env)
         _interactive_repl()
         return ok ? 0 : 1
     elseif startswith(a, "-")
-        println(stderr, "lia: opção desconhecida: ", a); print(stderr, USAGE)
+        println(stderr, "lia: unknown option: ", a); print(stderr, USAGE)
         return 2
     end
     _set_var!(env, Symbol("*command-line-args*"), String.(args[2:end]))

@@ -1,7 +1,7 @@
 using Lia
 
-# Executa test/programs/NOME.lisp num ambiente limpo e devolve o que foi
-# impresso em stdout; cada programa é comparado com NOME.out.
+# Runs test/programs/NAME.lisp in a clean environment and returns what was
+# printed to stdout; each program is compared with NAME.out.
 function run_program(path)
     mktemp() do p, io
         redirect_stdout(io) do
@@ -12,7 +12,7 @@ function run_program(path)
     end
 end
 
-@testset "programas de integração" begin
+@testset "integration programs" begin
     dir = joinpath(@__DIR__, "programs")
     progs = sort([f for f in readdir(dir) if endswith(f, ".lisp")])
     @test length(progs) >= 5
@@ -23,8 +23,8 @@ end
             @test run_program(joinpath(dir, f)) == expected
         end
     end
-    # dois ambientes não compartilham definições de usuário
-    @testset "isolamento entre execuções" begin
+    # two environments do not share user definitions
+    @testset "isolation between runs" begin
         run_program(joinpath(dir, "fatorial.lisp"))
         env = Lia.new_env()
         @test_throws Lia.UndefinedSymbolError Lia.eval_string("(fat 3)", env)
