@@ -154,6 +154,38 @@ and uses `Any`.
 checks, on a local it converts on assignment. A wrong type at call time is
 Julia's `MethodError`; a wrong return type under `declaim` `ftype` is a `TypeError`.
 
+### defgeneric and defmethod
+
+`(defmethod area ((s circle)) ...)` becomes the Julia method `area(s::Circle)`;
+dispatch is Julia's multiple dispatch, so several parameters can be specialized:
+`(defmethod f ((x fixnum) (y string) z) ...)` is `f(x::Int, y::String, z)`.
+
+```lisp
+(defmethod area ((s circle)) (* pi (* (:r s) (:r s))))
+(defmethod area ((s square)) (* (:side s) (:side s)))
+(area 3)   ; MethodError: no method matching area(::Int64)
+```
+
+- A specializer is a CL type (`fixnum`, `(vector double-float)`, see Types),
+  `t` for `Any`, `nil` for `Nothing`. A lowercase user name becomes CamelCase
+  (`circle` → `Circle`, `my-shape` → `MyShape`); `Foo` and `Mod:Foo` pass through.
+- Only required parameters are specialized; `&optional`, `&key` and `&rest`
+  follow as usual.
+- A specializer wins over a `declare` on the same parameter. A `declare` on
+  an unspecialized parameter works as in `defun`.
+- A docstring and an empty body are accepted (an empty body returns `nil`).
+- `(defgeneric name (params) [doc])` is optional: it only declares the
+  function (`function name end`). Repeating it, or writing it after the
+  methods, keeps the methods already defined.
+- Calling with no matching method raises Julia's `MethodError`, which names
+  the function and the argument types.
+- Not supported: `(eql x)` specializers and the `:before`/`:after`/`:around`
+  qualifiers raise `CompileError`. `call-next-method` is not implemented:
+  it compiles, then fails with `UndefVarError` when called. `defclass` does
+  not exist.
+- Calling a method by keyword (`(f x :y 5)`) waits on Julia keyword-argument
+  calls from Lisp.
+
 ### setf
 
 Accepted places:
