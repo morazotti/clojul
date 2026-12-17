@@ -82,3 +82,13 @@ Julia especializa sem custo. `(reduce f seq :initial-value v)` e
 `:from-end` com um só par palavra-chave também são estáveis. Benchmark:
 `julia --project=. bench/prelude_bench.jl` (Vector{Float64} vs Vector{Any}, 100 mil
 elementos: de 2× a ~270× mais rápido).
+
+Limites:
+
+- A inferência de `reduce` só vale com a palavra-chave escrita literalmente
+  (`:initial-value` ou `:from-end`), e com um único par.
+- Se o `:initial-value` tem tipo diferente do eltype (`Vector{Int}` com `0.5`), o
+  resultado infere uma `Union` pequena (`Union{Float64,Int64}`), não `Any`.
+  `:from-end` também infere uma `Union` pequena.
+- Em vetor `Vector{Any}` não há o que inferir: o ganho vem de usar vetores
+  tipados.
