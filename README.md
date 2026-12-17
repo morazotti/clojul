@@ -1,5 +1,5 @@
 # Lia
-![a](logo.webp)
+![a](assets/logo.webp)
 Clojure sobre o motor de Julia, da mesma maneira que Clojure roda na JVM e
 ClojureScript roda sobre JS. A Lia é um **compilador de Clojure para código
 Julia**: lê o texto Clojure, converte em expressões Julia e deixa o Julia
