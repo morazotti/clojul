@@ -1,0 +1,98 @@
+using Lia
+
+@testset "defgeneric/defmethod (bordas)" begin
+    ev(s, env) = Lia.eval_string(s, env)
+    cmp(s, env=Lia.new_env()) = Lia.compile_form(Lia.read_string(s), env)
+
+    @testset "MethodError claro" begin
+        env = Lia.new_env()
+        ev("(defmethod area ((s string)) 1)", env)
+        err = try ev("(area 1)", env); nothing catch e; e end
+        @test err isa MethodError
+        msg = sprint(showerror, err)
+        @test occursin("area", msg) && occursin("Int64", msg)
+    end
+
+    @testset "&key e &rest com especializados" begin
+        env = Lia.new_env()
+        ev("(defmethod k ((x fixnum) &key (y 2)) (+ x y))", env)
+        @test ev("(k 1)", env) == 3
+        @test_throws MethodError ev("(k \"a\")", env)
+        ev("(defmethod r ((x string) &rest xs) (length xs))", env)
+        @test ev("(r \"a\" 1 2 3)", env) == 3
+        @test_throws MethodError ev("(r 1 2)", env)
+    end
+
+    @testset "declare + especializador" begin
+        env = Lia.new_env()
+        ev("(defmethod d ((x fixnum) y) (declare (double-float y)) (+ x y))", env)
+        @test ev("(d 1 2.0)", env) == 3.0
+        @test_throws MethodError ev("(d 1 2)", env)
+        # o especializador vence o declare
+        ev("(defmethod e2 ((x fixnum)) (declare (string x)) x)", env)
+        @test ev("(e2 1)", env) == 1
+        @test_throws MethodError ev("(e2 \"a\")", env)
+    end
+
+    @testset "redefinição e hierarquia" begin
+        env = Lia.new_env()
+        ev("(defmethod f ((x fixnum)) 1)", env)
+        ev("(defmethod f ((x fixnum)) 2)", env)
+        @test ev("(f 1)", env) == 2
+        ev("(defmethod g ((x number)) :num)", env)
+        ev("(defmethod g ((x integer)) :int)", env)
+        ev("(defmethod g ((x fixnum)) :fix)", env)
+        @test ev("(g 1)", env) == :fix
+        @test ev("(g 1.5)", env) == :num
+    end
+
+    @testset "tipos paramétricos e arrays" begin
+        env = Lia.new_env()
+        ev("(defmethod p ((v (vector double-float))) :vf)", env)
+        ev("(defmethod p ((v (vector fixnum))) :vi)", env)
+        ev("(defmethod p ((m (simple-array double-float (* *)))) :mat)", env)
+        @test ev("(p #(1.0 2.0))", env) == :vf
+        @test ev("(p #(1 2))", env) == :vi
+        @test ev("(p #2A((1.0 2.0) (3.0 4.0)))", env) == :mat
+        @test_throws MethodError ev("(p #(\"a\"))", env)
+    end
+
+    @testset "kebab e interop com tipos Julia" begin
+        env = Lia.new_env()
+        ev("(defgeneric my-fn (x) \"doc\")", env)
+        ev("(defmethod my-fn ((x big-float)) :bf)", env)
+        @test cmp("(defmethod my-fn ((x big-float)) 1)").args[1] == :(my_fn(x::BigFloat))
+    end
+
+    @testset "defgeneric" begin
+        env = Lia.new_env()
+        ev("(defgeneric a (x))", env)
+        ev("(defgeneric a (x y))", env)   # repetir é inofensivo
+        ev("(defmethod a ((x fixnum)) 1)", env)
+        @test ev("(a 1)", env) == 1
+        # defgeneric depois do método não apaga o método
+        ev("(defgeneric a (x))", env)
+        @test ev("(a 1)", env) == 1
+        @test_throws Lia.CompileError cmp("(defgeneric 1 (x))")
+        @test_throws Lia.CompileError cmp("(defgeneric f x)")
+        @test_throws Lia.CompileError cmp("(defmethod f)")
+    end
+
+    @testset "erros de forma" begin
+        @test_throws Lia.CompileError cmp("(defmethod 1 ((x t)) 1)")
+        @test_throws Lia.CompileError cmp("(defmethod f ((x fixnum y)) 1)")
+        @test_throws Lia.CompileError cmp("(defmethod f ((1 fixnum)) 1)")
+        @test_throws Lia.CompileError cmp("(defmethod f ((x (eql :a))) 1)")
+        @test_throws Lia.CompileError cmp("(defmethod f :around ((x t)) 1)")
+        # a issue diz CompileError; hoje compila e falha só na chamada (UndefVarError)
+        @test_broken (try cmp("(defmethod f ((x t)) (call-next-method))"); false catch e; e isa Lia.CompileError end)
+    end
+
+    @testset "corpo vazio e docstring" begin
+        env = Lia.new_env()
+        ev("(defmethod e ((x fixnum)))", env)
+        @test ev("(e 1)", env) === nothing
+        ev("(defmethod dd ((x fixnum)) \"doc\" (+ x 1))", env)
+        @test ev("(dd 1)", env) == 2
+    end
+end

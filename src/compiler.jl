@@ -14,6 +14,16 @@ struct CompileError <: Exception
 end
 Base.showerror(io::IO, e::CompileError) = print(io, "CompileError: ", e.msg)
 
+"Símbolo sem definição no módulo de avaliação (ou em `Mod:nome`)."
+struct UndefinedSymbolError <: Exception
+    name::Symbol
+    scope::Union{Module,Nothing}
+end
+function Base.showerror(io::IO, e::UndefinedSymbolError)
+    print(io, "UndefinedSymbolError: símbolo indefinido: ", e.name)
+    e.scope === nothing || print(io, " (em ", e.scope, ")")
+end
+
 # nil e false são falsos; todo o resto é verdadeiro.
 truthy(x) = x !== nothing && x !== false
 # nil é a lista vazia em dolist e ,@
@@ -391,6 +401,58 @@ _strip_doc(body) = length(body) > 1 && body[1] isa AbstractString ? body[2:end] 
     Expr(:function, Expr(:call, kebab_to_snake(name), params...), b)
 end
 
+# Especializador de defmethod: tipo CL (fixnum, (vector double-float)), t→Any,
+# nil→Nothing; nome de usuário em minúsculas vira CamelCase (circle→Circle).
+function _specializer(s)
+    s === nothing && return :Nothing
+    if s isa Symbol && _type_key(s) === nothing && s !== :t && !isuppercase(first(String(s)))
+        return Symbol(join(uppercasefirst.(split(String(kebab_to_snake(s)), '_'))))
+    end
+    _islist(s) && _head(s) === :eql &&
+        throw(CompileError("defmethod: especializador (eql ...) não suportado"))
+    julia_type(s)
+end
+
+# (defgeneric area (shape) [docstring]): declara a função genérica; opcional
+@special "defgeneric" a e begin
+    _arity("defgeneric", a, 2, typemax(Int))
+    name = a[1]
+    name isa Symbol || throw(CompileError("defgeneric: nome inválido $(print_str(name))"))
+    _islist(a[2]) || throw(CompileError("defgeneric: lista de parâmetros esperada"))
+    push!(e.globals, kebab_to_snake(name))
+    Expr(:block, Expr(:function, kebab_to_snake(name)), QuoteNode(name))
+end
+
+# (defmethod area ((s circle) (k fixnum) other) ...): obrigatórios especializados
+@special "defmethod" a e begin
+    _arity("defmethod", a, 2, typemax(Int))
+    name = a[1]
+    name isa Symbol || throw(CompileError("defmethod: nome inválido $(print_str(name))"))
+    a[2] isa Symbol && startswith(String(a[2]), ":") &&
+        throw(CompileError("defmethod: qualificadores (:before/:after/:around) não suportados"))
+    ll = a[2]
+    _islist(ll) || throw(CompileError("defmethod: lista de parâmetros esperada, veio $(print_str(ll))"))
+    spec = Dict{Symbol,Any}()
+    plain = Any[]
+    req = true
+    for p in ll.args
+        p isa Symbol && startswith(String(p), "&") && (req = false)
+        if req && _islist(p) && _head(p) !== :(::)
+            length(p.args) == 2 && p.args[1] isa Symbol ||
+                throw(CompileError("defmethod: parâmetro especializado inválido $(print_str(p))"))
+            spec[kebab_to_snake(p.args[1])] = _specializer(p.args[2])
+            push!(plain, p.args[1])
+        else
+            push!(plain, p)
+        end
+    end
+    decls, body = parse_declarations(_strip_doc(a[3:end]))
+    decls = merge(decls, spec)   # o especializador vence o declare
+    params, names = _lambda_list(Expr(:list, plain...), e, decls)
+    push!(e.globals, kebab_to_snake(name))
+    Expr(:function, Expr(:call, kebab_to_snake(name), params...), _body_or_nil(body, _bind(e, names)))
+end
+
 # tipos do ftype nos parâmetros obrigatórios, em ordem (param => tipo)
 function _ftype_decls(ll, argts)
     d = Dict{Symbol,Any}()
@@ -494,6 +556,84 @@ function _setf(a, e)
 end
 @special "setf" a e _setf(a, e)
 @special "setq" a e _setf(a, e)
+
+# (julia-type espec): o tipo Julia de um especificador CL, como valor.
+# (julia-type (vector double-float)) => Vector{Float64}
+@special "julia-type" a e begin
+    _arity("julia-type", a, 1)
+    julia_type(a[1])
+end
+
+# ---- carregar módulos Julia -------------------------------------------------
+
+"Erro ao carregar um módulo Julia (ausente, nome inválido)."
+struct ModuleLoadError <: Exception
+    name::Symbol
+end
+function Base.showerror(io::IO, e::ModuleLoadError)
+    print(io, "ModuleLoadError: módulo Julia não encontrado: ", e.name,
+          " (instale o pacote ou confira o nome)")
+end
+
+# Mod ou A.B -> Expr de caminho de módulo (sem kebab->snake: nomes de módulo são literais).
+function _modpath(name, form)
+    name isa Symbol || throw(CompileError("$form: nome de módulo esperado, veio $(print_str(name))"))
+    parts = split(String(name), '.')
+    all(!isempty, parts) || throw(CompileError("$form: nome de módulo inválido: $name"))
+    Symbol.(parts)
+end
+
+# Carrega `path` em `mod` via `import`; devolve o módulo.
+function _load_julia(mod::Module, path::Vector{Symbol}, name::Symbol)
+    try
+        Core.eval(mod, Expr(:import, Expr(:., path...)))
+    catch e
+        (e isa ArgumentError || e isa LoadError || e isa UndefVarError) && throw(ModuleLoadError(name))
+        rethrow()
+    end
+    m = foldl((acc, p) -> Base.invokelatest(getfield, acc, p), path[2:end]; init=Base.invokelatest(getfield, mod, path[1]))
+    m isa Module || throw(ModuleLoadError(name))
+    m
+end
+
+function _using_julia(mod::Module, path::Vector{Symbol}, name::Symbol, names)
+    _load_julia(mod, path, name)
+    Core.eval(mod, isempty(names) ? Expr(:using, Expr(:., path...)) :
+        Expr(:using, Expr(:(:), Expr(:., path...), (Expr(:., n) for n in names)...)))
+    nothing
+end
+
+function _import_julia(mod::Module, path::Vector{Symbol}, name::Symbol, alias)
+    m = _load_julia(mod, path, name)
+    alias === nothing || Core.eval(mod, Expr(:(=), alias, m))
+    m
+end
+
+# (using Mod) / (using Mod (a b)): traz os nomes exportados (ou só os listados) ao env.
+@special "using" a e begin
+    _arity("using", a, 1, 2)
+    path = _modpath(a[1], "using")
+    names = Symbol[]
+    if length(a) == 2
+        _islist(a[2]) || throw(CompileError("using: lista de nomes esperada, veio $(print_str(a[2]))"))
+        all(x -> x isa Symbol, a[2].args) || throw(CompileError("using: nomes devem ser símbolos"))
+        names = Symbol[kebab_to_snake(x) for x in a[2].args]
+    end
+    Expr(:call, _R(@__MODULE__, :_using_julia), e.mod, path, QuoteNode(a[1]), names)
+end
+
+# (import-julia Mod) / (import-julia Mod :as la): (la:norm v) resolve para Mod.norm.
+@special "import-julia" a e begin
+    _arity("import-julia", a, 1, 3)
+    path = _modpath(a[1], "import-julia")
+    alias = nothing
+    if length(a) > 1
+        length(a) == 3 && (a[2] === :as || a[2] == QuoteNode(:as)) && a[3] isa Symbol ||
+            throw(CompileError("import-julia: esperava (import-julia Mod :as alias)"))
+        alias = kebab_to_snake(a[3])
+    end
+    Expr(:call, _R(@__MODULE__, :_import_julia), e.mod, path, QuoteNode(a[1]), QuoteNode(alias))
+end
 
 @special "dotimes" a e begin
     _arity("dotimes", a, 1, typemax(Int))
@@ -609,7 +749,12 @@ Compila e avalia uma forma de topo em `env.mod`. Uma forma por vez: cada
 """
 function eval_form(form, env::CEnv=new_env())
     ex = compile_form(form, env)
-    Base.invokelatest(Core.eval, env.mod, ex)
+    try
+        Base.invokelatest(Core.eval, env.mod, ex)
+    catch e
+        e isa UndefVarError || rethrow()
+        throw(UndefinedSymbolError(e.var, e.scope isa Module ? e.scope : nothing))
+    end
 end
 
 "Avalia todas as formas de `src`, uma por vez; devolve o valor da última."

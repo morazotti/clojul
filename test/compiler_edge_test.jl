@@ -21,7 +21,7 @@ using Lia
     end
 
     @testset "chamada de não-função / indefinido: erro do Julia" begin
-        @test_throws UndefVarError ev("(nao-definida-xyz)")
+        @test_throws Lia.UndefinedSymbolError ev("(nao-definida-xyz)")
         @test_throws MethodError ev("(1 2)")
         @test_throws MethodError ev("(\"s\" 1)")
         @test_throws MethodError ev("(+ 1 \"a\")")

@@ -81,7 +81,76 @@ function concatenate(type::Symbol, xs...)
     throw(ArgumentError("concatenate: tipo desconhecido '$type"))
 end
 
-function coerce(x, type::Symbol)
+# Tipo comum dos elementos: promoção se todos são números, senão o typejoin.
+function _common_type(xs)
+    T = Union{}
+    for e in xs
+        T = T === Union{} ? typeof(e) :
+            (T <: Number && T !== Bool && e isa Number && !(e isa Bool)) ? promote_type(T, typeof(e)) : typejoin(T, typeof(e))
+    end
+    T === Union{} ? Any : T
+end
+
+"""
+(narrow x [:deep t]): tipa um Vector/Matrix{Any} ou Dict{Any,Any} com o menor tipo
+comum dos elementos (números promovem: Int e Float64 dão Float64). nil, escalares e
+arrays já concretos passam como estão. Com `:deep t`, desce em vetores aninhados.
+"""
+function narrow(x, kw...)
+    isodd(Base.length(kw)) && throw(ArgumentError("narrow: palavra-chave sem valor"))
+    deep = false
+    for i in 1:2:Base.length(kw)
+        kw[i] === Symbol("deep") ? (deep = _truthy(kw[i+1])) :
+            throw(ArgumentError("narrow: palavra-chave desconhecida $(kw[i])"))
+    end
+    _narrow(x, deep)
+end
+
+function _narrow(x::AbstractArray, deep)
+    deep && (x = map(e -> _narrow(e, true), x))
+    isconcretetype(eltype(x)) && return x
+    T = _common_type(x)
+    T === eltype(x) ? x : convert(Array{T,ndims(x)}, x)
+end
+function _narrow(x::AbstractDict, deep)
+    ks, vs = collect(keys(x)), collect(values(x))
+    deep && (vs = map(e -> _narrow(e, true), vs))
+    K, V = _common_type(ks), _common_type(vs)
+    d = Dict{K,V}()
+    for (k, v) in zip(ks, vs); d[k] = v; end
+    d
+end
+_narrow(x, deep) = x
+
+"(widen x): o inverso de `narrow`: Vector{Any}/Dict{Any,Any} (só o nível de cima)."
+widen(x::AbstractArray) = convert(Array{Any,ndims(x)}, x)
+widen(x::AbstractDict) = Dict{Any,Any}(x)
+widen(x) = x
+
+"""
+(coerce x tipo): `tipo` é um símbolo ('float, 'vector, 'list...) ou um especificador
+de tipo, como '(vector double-float) ou '(array single-float (* *)).
+"""
+# '(vector double-float) chega como vetor: de volta a forma (Expr :list), em profundidade
+_spec(x::AbstractVector) = Expr(:list, map(_spec, x)...)
+_spec(x) = x
+
+function coerce(x, type)
+    type isa Symbol && return _coerce_symbol(x, type)
+    type = _spec(type)
+    ex = Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+        _parent.julia_type(type)
+    end
+    ex === :Any && throw(ArgumentError("coerce: especificador de tipo desconhecido " * _print_str(type)))
+    T = Core.eval(Main, ex)
+    T isa Type || throw(ArgumentError("coerce: tipo inválido " * _print_str(type)))
+    T <: AbstractArray || return convert(T, x)
+    x isa AbstractArray && ndims(x) == ndims(T) && return convert(T, x)
+    ndims(T) == 1 || throw(ArgumentError("coerce: não converto " * _print_str(x) * " em " * string(T)))
+    convert(T, collect(_items(x)))
+end
+
+function _coerce_symbol(x, type::Symbol)
     type in (:vector, :array) && return collect(_items(x))
     type === :list && return Expr(:list, _items(x)...)
     type in (:float, Symbol("double-float"), Symbol("single-float")) &&

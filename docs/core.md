@@ -25,6 +25,7 @@ Conventions:
 | Group | Names |
 |-------|-------|
 | Sequences | `vector length null first second third last rest butlast elt aref subseq copy-seq reverse append concatenate coerce` |
+| Boundary conversion | `narrow widen coerce` |
 | Higher-order | `mapcar mapc mapcan filter remove remove-if remove-if-not remove-duplicates position position-if find find-if count-if member some every notany notevery reduce sort stable-sort` |
 | Functions | `identity constantly complement compose` |
 | Predicates | `atom listp vectorp arrayp numberp integerp rationalp floatp realp complexp stringp characterp symbolp functionp hash-table-p zerop plusp minusp evenp oddp` |
@@ -49,6 +50,36 @@ Conventions:
 - `make-array` without `:initial-element` gives zeros (`Float64`, or `:element-type`).
 - `format` understands `~a ~s ~d ~f ~% ~~`; destination `t` prints, `nil` returns the string.
 - `list` builds a form (for macros). For data, use `vector` or `#(...)`.
+
+## Conversion at the boundaries
+
+Results of `mapcar`, data coming from Julia and the like are often `Vector{Any}`
+or `Dict{Any,Any}`: slow, and rejected by BLAS and many APIs. Nothing converts
+implicitly; you narrow when you want to.
+
+- `(narrow x [:deep t])` types a `Vector`/`Matrix{Any}` or a `Dict{Any,Any}` with
+  the smallest common type of its elements. Numbers promote (`Int` and `Float64`
+  give `Float64`); other mixes use the common supertype. `nil`, scalars and
+  arrays that are already concrete pass through unchanged. With `:deep t` it
+  descends into nested vectors and dict values.
+- `(widen x)` is the inverse: `Vector{Any}` / `Dict{Any,Any}` (top level only).
+- `(coerce x type)` takes a symbol (`'vector`, `'list`, `'float`...) or a type
+  specifier such as `'(vector double-float)` or `'(array single-float (*))`.
+
+```lisp
+(narrow (mapcar #'1+ #(1 2 3)))        ;=> Vector{Int64}
+(narrow (widen #(1 2.5)))              ;=> Vector{Float64}
+(norm (narrow (widen #(3.0 4.0))))     ;=> 5.0
+(narrow (widen {:a 1 :b 2}))           ;=> Dict{Symbol,Int64}
+(coerce #(1 2) '(vector double-float)) ;=> [1.0, 2.0]
+```
+
+- `Bool` is not a number: `(narrow (widen #(true 1)))` stays `Vector{Any}`.
+- `coerce` raises `ArgumentError` for an unknown specifier, and for turning a
+  vector into an array of 2 or more dimensions (`'(array single-float (* *))`).
+  A matrix to a matrix type converts directly.
+- The reader already returns literals such as `#(1.0 2.0)` and `{...}` typed;
+  `narrow` matters for computed results and Julia data.
 
 ## Surprising cases
 
