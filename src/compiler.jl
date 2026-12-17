@@ -815,6 +815,107 @@ end
     Expr(:for, Expr(:(=), v, Expr(:call, _R(@__MODULE__, :_seq), compile_form(spec.args[2], e))), _body_or_nil(a[2:end], _bind(e, [v])))
 end
 
+# ---- case / ecase / prog1 / prog2 / while / do ----------------------------
+
+_ecase_fail(v, keys) = throw(CompileError("ecase: no clause matches $(print_str(v)); expected one of $(keys)"))
+
+# eql on a literal key: symbols, characters and booleans by identity, bits numbers by === (so 1 and 1.0 differ, as in eql)
+function _key_test(t, k)
+    k isa Number && !isbits(k) ? Expr(:&&, Expr(:call, :(===), Expr(:call, :typeof, t), typeof(k)), Expr(:call, :isequal, t, k)) :
+        Expr(:call, :(===), t, k isa Symbol ? QuoteNode(k) : k)
+end
+
+function _case(name, a, e)
+    _arity(name, a, 1, typemax(Int))
+    t = _gensym("case_key")
+    keys = String[]
+    function build(clauses)
+        isempty(clauses) && return name == "ecase" ?
+            Expr(:call, _R(@__MODULE__, :_ecase_fail), t, join(keys, " ")) : nothing
+        cl = clauses[1]
+        _islist(cl) && !isempty(cl.args) || throw(CompileError("($name ...): invalid clause $(print_str(cl))"))
+        k, body = cl.args[1], cl.args[2:end]
+        if k === :otherwise || k === :t || k === true
+            name == "case" || throw(CompileError("ecase: otherwise/t clause is not allowed"))
+            length(clauses) == 1 || throw(CompileError("($name ...): $(print_str(k)) clause must be last"))
+            return _body_or_nil(body, e)
+        end
+        ks = _islist(k) ? k.args : (k === nothing ? Any[] : Any[k])
+        append!(keys, print_str(x) for x in ks)
+        rest = build(clauses[2:end])
+        isempty(ks) && return rest
+        tests = [_key_test(t, x) for x in ks]
+        c = foldl((x, y) -> Expr(:||, x, y), tests)
+        Expr(:if, c, _body_or_nil(body, e), rest)
+    end
+    Expr(:let, Expr(:block, Expr(:(=), t, compile_form(a[1], e))), Expr(:block, build(a[2:end])))
+end
+@special "case" a e _case("case", a, e)
+@special "ecase" a e _case("ecase", a, e)
+
+@special "prog1" a e begin
+    _arity("prog1", a, 1, typemax(Int))
+    t = _gensym("prog1_val")
+    Expr(:let, Expr(:block, Expr(:(=), t, compile_form(a[1], e))),
+         Expr(:block, (compile_form(x, e) for x in a[2:end])..., t))
+end
+@special "prog2" a e begin
+    _arity("prog2", a, 2, typemax(Int))
+    t = _gensym("prog2_val")
+    Expr(:block, compile_form(a[1], e),
+         Expr(:let, Expr(:block, Expr(:(=), t, compile_form(a[2], e))),
+              Expr(:block, (compile_form(x, e) for x in a[3:end])..., t)))
+end
+
+@special "while" a e begin
+    _arity("while", a, 1, typemax(Int))
+    Expr(:block, Expr(:while, _test(compile_form(a[1], e)), _body_or_nil(a[2:end], e)), nothing)
+end
+
+# (do ((var init step)...) (end-test result...) body...); do* binds and steps in sequence
+function _do(name, a, e)
+    _arity(name, a, 2, typemax(Int))
+    star = name == "do*"
+    _islist(a[1]) || throw(CompileError("($name ...): binding list expected"))
+    _islist(a[2]) && !isempty(a[2].args) || throw(CompileError("($name ...): (end-test result...) expected"))
+    specs = map(a[1].args) do b
+        b isa Symbol && return (b, nothing, nothing)
+        _islist(b) && length(b.args) in 1:3 && b.args[1] isa Symbol ||
+            throw(CompileError("($name ...): invalid binding $(print_str(b))"))
+        (b.args[1], get(b.args, 2, nothing), length(b.args) == 3 ? b.args[3] : missing)
+    end
+    names = [kebab_to_snake(n) for (n, _, _) in specs]
+    env = e
+    assigns = Any[]
+    if star
+        for ((_, init, _), n) in zip(specs, names)
+            push!(assigns, Expr(:(=), n, compile_form(init, env)))
+            env = _bind(env, [n])
+        end
+    else
+        inits = [compile_form(i, e) for (_, i, _) in specs]
+        tmps = [_gensym(String(n)) for n in names]
+        append!(assigns, Expr(:(=), t, i) for (t, i) in zip(tmps, inits))
+        env = _bind(e, names)
+        # let is sequential in Julia: bind through temporaries, then the names
+        append!(assigns, Expr(:(=), n, t) for (n, t) in zip(names, tmps))
+    end
+    stepped = [(n, s) for (n, (_, _, s)) in zip(names, specs) if s !== missing]
+    steps = if star
+        Any[Expr(:(=), n, compile_form(s, env)) for (n, s) in stepped]
+    else
+        ts = [_gensym("step") for _ in stepped]
+        Any[[Expr(:(=), t, compile_form(s, env)) for (t, (_, s)) in zip(ts, stepped)]...,
+            [Expr(:(=), n, t) for ((n, _), t) in zip(stepped, ts)]...]
+    end
+    end_test, results = a[2].args[1], a[2].args[2:end]
+    loop = Expr(:while, Expr(:call, :!, _test(compile_form(end_test, env))),
+                Expr(:block, _body_or_nil(a[3:end], env), steps...))
+    Expr(:let, Expr(:block, assigns...), Expr(:block, loop, _body_or_nil(results, env)))
+end
+@special "do" a e _do("do", a, e)
+@special "do*" a e _do("do*", a, e)
+
 @special "apply" a e begin
     _arity("apply", a, 2, typemax(Int))
     fc = compile_form(a[1], e)
