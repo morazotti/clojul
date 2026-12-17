@@ -48,6 +48,40 @@ function load_string(src::AbstractString, env::CEnv=new_env())
     end
 end
 
+# Arquivos em carga (mais interno por último), como caminhos reais: base do
+# `(load ...)` relativo e detecção de ciclo.
+const LOADING = String[]
+
+"Erro em um arquivo: onde (`arq:linha[:coluna]`) e a exceção original."
+struct FileError <: Exception
+    where_::String
+    inner::Any
+end
+
+# Executa `path` forma a forma em `env`; erros saem como `FileError`.
+function _run_file(path::AbstractString, env::CEnv)
+    real = realpath(path)
+    push!(LOADING, real)
+    try
+        r = PosReader(IOBuffer(read(path, String)))
+        while true
+            line = r.line
+            try
+                _skip_ws!(r)   # a linha da forma é a do primeiro token, não a de um comentário
+                line = r.line
+                f = read_form(r; eof_error=false, eof_value=EOF_MARK)
+                f === EOF_MARK && return nothing
+                eval_form(f, env)
+            catch e
+                e isa InterruptException && rethrow()
+                throw(FileError(e isa ReaderError ? string(path, ":", e.line, ":", e.col) : string(path, ":", line), e))
+            end
+        end
+    finally
+        pop!(LOADING)
+    end
+end
+
 """
     load_file(path, env=new_env(); err=stderr) -> Bool
 
@@ -56,20 +90,35 @@ Executa o arquivo forma a forma em `env`. Em erro, imprime `arquivo:linha:coluna
 """
 function load_file(path::AbstractString, env::CEnv=new_env(); err::IO=stderr)
     isfile(path) || (println(err, "lia: arquivo não encontrado: ", path); return false)
-    r = PosReader(IOBuffer(read(path, String)))
-    while true
-        line = r.line
-        try
-            _skip_ws!(r)   # a linha da forma é a do primeiro token, não a de um comentário
-            line = r.line
-            f = read_form(r; eof_error=false, eof_value=EOF_MARK)
-            f === EOF_MARK && return true
-            eval_form(f, env)
-        catch e
-            e isa InterruptException && rethrow()
-            where_ = e isa ReaderError ? string(path, ":", e.line, ":", e.col) : string(path, ":", line)
-            println(err, where_, ": ", error_message(e))
-            return false
-        end
+    try
+        _run_file(path, env)
+        true
+    catch e
+        e isa FileError || rethrow()
+        println(err, e.where_, ": ", error_message(e.inner))
+        false
     end
 end
+
+# `(load "arq")`: avalia outro .lisp em `env`; o caminho é relativo ao arquivo
+# em carga (ou ao diretório de trabalho, sem arquivo corrente).
+function include_lisp(env::CEnv, name)
+    name isa AbstractString || throw(CompileError("load: esperava um caminho (string), veio $(print_str(name))"))
+    dir = isempty(LOADING) ? pwd() : dirname(LOADING[end])
+    path = find_source(name; dirs=[dir])
+    path === nothing && throw(CompileError("load: arquivo não encontrado: $name (procurado em $dir)"))
+    real = realpath(path)
+    if real in LOADING
+        chain = join([basename(p) for p in LOADING[findfirst(==(real), LOADING):end]], " -> ")
+        throw(CompileError("load: ciclo de inclusão: $chain -> $(basename(real))"))
+    end
+    try
+        _run_file(path, env)
+    catch e
+        e isa FileError && throw(CompileError(string(e.where_, ": ", error_message(e.inner))))
+        rethrow()
+    end
+    true
+end
+
+@special "load" a e (_arity("load", a, 1); Expr(:call, _R(@__MODULE__, :include_lisp), e, compile_form(a[1], e)))
