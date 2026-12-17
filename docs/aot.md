@@ -44,3 +44,23 @@ recompilar o `.lisp`.
 - Uma macro que embute no código um valor sem forma literal (função anônima,
   por exemplo) não sobrevive: o `.jl` guarda texto, e esse valor não se
   reconstrói. Use `lia arquivo.lisp` nesses casos.
+
+## Em pacotes Julia: `@include_lisp`
+
+Um pacote Julia com dependência de Lia pode ter código em `.lisp`:
+
+```julia
+module LiaDemo
+using Lia
+@include_lisp "lisp/main.lisp"   # relativo a este arquivo
+end
+```
+
+`Lia.include_lisp(mod, caminho)` é a forma em função (caminho relativo ao
+diretório de trabalho). No nível de topo do módulo, o `.lisp` e os que ele
+carrega por `(load ...)` são lidos, compilados e avaliados em `mod` durante a
+precompilação; o resultado fica no cache e o pacote carregado não paga reader
+nem compilador. Os `.lisp` entram como dependências da precompilação
+(`include_dependency`): editar um deles refaz o cache. As macros definidas nos
+`.lisp` valem entre eles, mas não para o código Julia do pacote. Exemplo:
+`examples/lia-demo`.
