@@ -104,7 +104,7 @@ function repl(input::IO=stdin, out::IO=stdout; err::IO=out, prompt::Bool=true,
     buf = ""
     while true
         if prompt
-            print(out, isempty(buf) ? "lia> " : "   ...> ")
+            print(out, isempty(buf) ? "λia> " : "   ...> ")
             flush(out)
         end
         if eof(input)
