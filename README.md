@@ -198,6 +198,7 @@ as in Common Lisp. See [docs/macros.md](docs/macros.md).
 - [docs/core.md](docs/core.md): scientific core functions (Vector/Matrix).
 - [docs/macros.md](docs/macros.md): `defmacro`, quasiquote and `gensym`.
 - [docs/repl.md](docs/repl.md): loader, REPL and command line.
+- [docs/aot.md](docs/aot.md): `lia compile`, ahead-of-time `.jl` modules from `.lisp`.
 
 ## Repository layout
 

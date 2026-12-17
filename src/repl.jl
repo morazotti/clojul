@@ -231,6 +231,8 @@ uso: lia [opções] [arquivo.lisp [args...]]
   arquivo.lisp       executa o arquivo
   -e EXPR            avalia EXPR e imprime o resultado
   -i arquivo.lisp    executa o arquivo e entra no REPL
+  compile arq.lisp [-o saida.jl]
+                     gera módulos .jl (um por .lisp; (load ...) vira include)
   -h, --help         esta ajuda
 """
 
@@ -238,6 +240,7 @@ uso: lia [opções] [arquivo.lisp [args...]]
 function main(args::AbstractVector{<:AbstractString}=ARGS)
     isempty(args) && (_interactive_repl(); return 0)
     a = args[1]
+    a == "compile" && return compile_main(args[2:end])
     env = user_env()
     if a in ("-h", "--help")
         print(USAGE)

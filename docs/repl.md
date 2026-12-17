@@ -8,6 +8,7 @@ bin/lia                    # REPL
 bin/lia file.lisp [args...]   # runs the file
 bin/lia -e '(+ 1 2)'       # evaluates the forms and prints each result
 bin/lia -i file.lisp    # runs the file and enters the REPL
+bin/lia compile file.lisp [-o out.jl]   # compiles to .jl modules (see aot.md)
 bin/lia -h                 # help
 ```
 
