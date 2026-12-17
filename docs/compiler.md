@@ -96,7 +96,7 @@ Types are written as in Common Lisp and translated to Julia types. They go in
 (defun g (x y)
   (declare (type double-float x y))  ; same as x::Float64, y::Float64
   (+ x y))
-(let ((n 0) (v (make-vector 3)))
+(let ((n 0) (v #(1.0 2.0)))
   (declare (type fixnum n) (type (vector double-float) v))
   ...)
 ```
