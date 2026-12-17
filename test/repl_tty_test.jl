@@ -69,7 +69,7 @@ _results(out) = [strip(l) for l in split(replace(out, "\r" => ""), "\n")
 
         @testset "seta para cima recupera a entrada anterior" begin
             out, _, _ = _tty_run(["(+ 20 22)\r", _UP, "\r", _CD])
-            @test count(==("42"), _results(out)) == 2
+            @test Base.count(==("42"), _results(out)) == 2
         end
 
         @testset "histórico de sessões anteriores é navegável" begin
