@@ -162,10 +162,14 @@ end
 
 # ---- funções de ordem superior, sempre eager --------------------------------
 
-mapcar(f, x) = (it = _items(x); Base.isempty(it) ? Any[] : Base.map(f, it))
+# Base.map já devolve o vetor vazio do eltype inferido; um ramo `Any[]` aqui
+# tornaria o retorno Union{Vector{Any},Vector{T}}.
+mapcar(f, x) = Base.map(f, _items(x))
 mapcar(f, x, ys...) = [f(t...) for t in zip(_items(x), (_items(y) for y in ys)...)]
 mapc(f, x, ys...) = (mapcar(f, x, ys...); x)
-mapcan(f, x, ys...) = append(mapcar(f, x, ys...)...)
+mapcan(f, x, ys...) = _mapcan(mapcar(f, x, ys...))
+_mapcan(r::AbstractVector{<:AbstractVector{T}}) where T = Base.reduce(vcat, r; init=T[])
+_mapcan(r) = Base.isempty(r) ? Any[] : append(r...)
 
 filter(pred, x) = (it = _items(x); _like(x, [e for e in it if _truthy(pred(e))]))
 remove_if_not(pred, x) = filter(pred, x)
@@ -196,6 +200,19 @@ notevery(pred, x, ys...) = !every(pred, x, ys...)
 (reduce f seq [:initial-value v] [:from-end t]). Sem valor inicial, uma sequência
 vazia chama `(f)`.
 """
+# Um só par palavra-chave/valor (o caso comum): ramos que devolvem o mesmo tipo
+# que foldl/foldr, sem passar por `init::Any`.
+function reduce(f, x, k::Symbol, v)
+    it = _items(x)
+    if k === Symbol("initial-value")
+        Base.isempty(it) ? v : foldl(f, it; init=v)
+    elseif k === Symbol("from-end")
+        Base.isempty(it) ? f() : _truthy(v) ? foldr(f, it) : foldl(f, it)
+    else
+        throw(ArgumentError("reduce: palavra-chave desconhecida $k"))
+    end
+end
+
 function reduce(f, x, kw...)
     isodd(Base.length(kw)) && throw(ArgumentError("reduce: palavra-chave sem valor"))
     it = _items(x)
