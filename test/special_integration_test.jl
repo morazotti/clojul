@@ -45,7 +45,7 @@ using Lia
         mktempdir() do dir
             a = joinpath(dir, "a.lisp"); b = joinpath(dir, "b.lisp")
             write(a, "(declaim (special *x*))\n(defvar *x* 1)\n(defun f () *x*)\n")
-            write(b, "(defun result () (list (f) (let ((*x* 3)) (f)) (f)))\n")
+            write(b, "(declaim (special *x*))\n(defun result () (list (f) (let ((*x* 3)) (f)) (f)))\n")
             m = Module()
             for (src, name) in ((a, "a.jl"), (b, "b.jl"))
                 out = joinpath(dir, name)

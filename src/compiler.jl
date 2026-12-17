@@ -92,6 +92,13 @@ end
 
 _is_special(s::Symbol, env::CEnv) = s in env.specials && !(s in env.locals)
 _special_ref(s::Symbol) = Expr(:ref, s)
+# `const s = ScopedValue{Ref{Any}}(ref)` unless already defined (a repeated declaim is harmless)
+function _special_const(s::Symbol, ref)
+    sv = Expr(:curly, _R(Base.ScopedValues, :ScopedValue), Expr(:curly, _R(Base, :Ref), :Any))
+    here = Expr(:macrocall, Symbol("@__MODULE__"), nothing)
+    Expr(:if, Expr(:call, :!, Expr(:call, _R(Base, :isdefined), here, QuoteNode(s))),
+         Expr(:const, Expr(:(=), s, Expr(:call, sv, ref))))
+end
 _special_with(s::Symbol, v, body) =
     Expr(:call, _R(Base.ScopedValues, :with),
          Expr(:->, Expr(:tuple), Expr(:block, body)),
@@ -610,6 +617,7 @@ end
 
 # (declaim (ftype ...)) (declaim (optimize (safety 0))): apply to the following defuns
 @special "declaim" a e begin
+    defs = Any[]
     for d in a
         _islist(d) && !isempty(d.args) && d.args[1] isa Symbol ||
             throw(CompileError("declaim: invalid declaration $(print_str(d))"))
@@ -629,10 +637,11 @@ end
             for v in rest
                 v isa Symbol || throw(CompileError("declaim: invalid name in special: $(print_str(v))"))
                 push!(e.specials, kebab_to_snake(v))
+                push!(defs, _special_const(kebab_to_snake(v), Expr(:call, Expr(:curly, _R(Base, :Ref), :Any))))
             end
         end   # other declaims (inline, ...) are accepted and ignored
     end
-    nothing
+    isempty(defs) ? nothing : Expr(:block, defs..., nothing)
 end
 
 # (defstruct name-or-(name options...) [doc] slot...), slot = name | (name [default] :type T :read-only b)
@@ -732,11 +741,14 @@ function _defglobal(a, e, who, always)
     here = Expr(:macrocall, Symbol("@__MODULE__"), nothing)
     isdef = Expr(:call, _R(Base, :isdefined), here, QuoteNode(s))
     if s in e.specials
-        sv = Expr(:curly, _R(Base.ScopedValues, :ScopedValue), Expr(:curly, _R(Base, :Ref), :Any))
-        make = Expr(:const, Expr(:(=), s, Expr(:call, sv, Expr(:call, Expr(:curly, _R(Base, :Ref), :Any), init))))
-        # defparameter on an already-defined special sets its current value
-        always && return Expr(:block, Expr(:if, isdef, Expr(:(=), Expr(:ref, Expr(:ref, s)), init), make), QuoteNode(n))
-        return Expr(:block, Expr(:if, Expr(:call, :!, isdef), make), QuoteNode(n))
+        refinit = Expr(:call, Expr(:curly, _R(Base, :Ref), :Any), init)
+        make = _special_const(s, refinit)
+        cur = Expr(:ref, s)
+        # defparameter on an already-defined special sets its current value; defvar only
+        # initializes one that (declaim (special ...)) left unbound
+        set = always ? Expr(:(=), Expr(:ref, cur), init) :
+              Expr(:if, Expr(:call, :!, Expr(:call, _R(Base, :isassigned), cur)), Expr(:(=), Expr(:ref, cur), init))
+        return Expr(:block, Expr(:if, isdef, set, make), QuoteNode(n))
     end
     def = Expr(:global, Expr(:(=), s, init))
     always && return Expr(:block, def, QuoteNode(n))
