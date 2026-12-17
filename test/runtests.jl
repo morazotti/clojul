@@ -26,6 +26,7 @@ using Lia
     include("declaim_edge_test.jl")
     include("decl_inference_test.jl")
     include("block_test.jl")
+    include("loop_test.jl")
     include("defmethod_edge_test.jl")
     include("defmethod_test.jl")
     include("defmethod_eql_edge_test.jl")

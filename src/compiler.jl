@@ -956,7 +956,9 @@ end
 
 @special "while" a e begin
     _arity("while", a, 1, typemax(Int))
-    Expr(:block, Expr(:while, _test(compile_form(a[1], e)), _body_or_nil(a[2:end], e)), nothing)
+    _nil_block(e) do be
+        Expr(:block, Expr(:while, _test(compile_form(a[1], be)), _body_or_nil(a[2:end], be)), nothing)
+    end
 end
 
 # (do ((var init step)...) (end-test result...) body...); do* binds and steps in sequence

@@ -8,6 +8,7 @@ module Lia
 include("data.jl")
 include("reader.jl")
 include("compiler.jl")
+include("loop.jl")
 include("types.jl")
 include("core.jl")
 include("loader.jl")
