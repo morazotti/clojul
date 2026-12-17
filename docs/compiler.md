@@ -108,6 +108,16 @@ form `(T x y)` are both accepted. `ignore`, `ignorable`, `optimize`, `special`,
 and ignored. A `declare` anywhere else is a `CompileError`, as is a malformed one.
 `(the T form)` takes exactly two arguments.
 
+### declaim: ftype and optimize
+
+`(declaim (ftype (function (fixnum) double-float) f))` types the next `(defun f ...)`:
+required parameters get `::Int` (a `declare` in the body wins) and the body's value is
+asserted to be `Float64` (`TypeError` otherwise). A return type of `*` or `t` adds no
+assertion; `&optional`/`&key` types are ignored. `(declaim (optimize (safety 0)))`
+turns the return assertions and `the` checks off for later forms in the same env
+(`(safety 1)` turns them back on). Other `declaim` entries are accepted and ignored.
+Without declarations the emitted code is unchanged.
+
 | CL | Julia |
 |----|-------|
 | `t` | `Any` |
