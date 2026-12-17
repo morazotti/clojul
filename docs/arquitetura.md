@@ -1,65 +1,67 @@
-# Arquitetura
+# Architecture
 
-A Lia compila Lisp (dialeto Common Lisp, Lisp-1) para código Julia. O caminho de
-uma forma, do texto ao valor:
+Lia compiles Lisp (Common Lisp dialect, Lisp-1) to Julia code. The path of a
+form, from text to value:
 
 ```
-texto ──reader──▶ forma ──compiler──▶ Expr (Julia) ──eval──▶ valor
+text ──reader──▶ form ──compiler──▶ Expr (Julia) ──eval──▶ value
 ```
 
-Cada etapa é uma função pura sobre dados da etapa anterior, e cada uma pode ser
-chamada sozinha pela API Julia (`using Lia`).
+Each stage is a pure function over the data of the previous stage, and each can
+be called on its own through the Julia API (`using Lia`).
 
-| Etapa    | Arquivo          | Entrada → saída                  | API principal |
-|----------|------------------|----------------------------------|---------------|
-| Reader   | `src/reader.jl`  | texto → formas (dados)           | `read_string`, `read_all`, `read_form` |
-| Compiler | `src/compiler.jl`| forma → `Expr` do Julia, direto  | `compile_form`, `eval_form`, `eval_string`, `macroexpand_form` |
-| Loader   | `src/loader.jl`  | texto/arquivo → valor, uma forma de topo por vez | `load_string`, `load_file`, `find_source` |
+| Stage    | File             | Input → output                   | Main API |
+|----------|------------------|----------------------------------|----------|
+| Reader   | `src/reader.jl`  | text → forms (data)              | `read_string`, `read_all`, `read_form` |
+| Compiler | `src/compiler.jl`| form → Julia `Expr`, directly    | `compile_form`, `eval_form`, `eval_string`, `macroexpand_form` |
+| Loader   | `src/loader.jl`  | text/file → value, one top-level form at a time | `load_string`, `load_file`, `find_source` |
 
 ## Reader
 
-Lê texto Lisp e devolve **formas**: `Symbol`, `Vector`, `Dict`, `Expr` e valores
-comuns do Julia. Não há estruturas de dados próprias. Veja [reader.md](reader.md).
+Reads Lisp text and returns **forms**: `Symbol`, `Vector`, `Dict`, `Expr` and
+ordinary Julia values. There are no data structures of its own. See
+[reader.md](reader.md).
 
 ## Compiler
 
-Converte a forma num `Expr` do Julia, sem árvore intermediária: formas
-especiais, macros (`defmacro`) e símbolos (kebab→snake) são tratados num passo
-só. O `let` do Julia dá o escopo léxico, e o nome do usuário vai direto para o
-código gerado; só as temporárias do compilador usam `gensym`. Como a linguagem é
-Lisp-1, uma função é uma variável comum e não há `funcall`. `mapv` e `map` com
-`'vector` viram broadcasting do Julia. Veja [compiler.md](compiler.md).
+Converts the form into a Julia `Expr`, with no intermediate tree: special forms,
+macros (`defmacro`) and symbols (kebab→snake) are handled in a single pass.
+Julia's `let` provides lexical scope, and the user's name goes straight into the
+generated code; only the compiler's temporaries use `gensym`. Since the language
+is Lisp-1, a function is an ordinary variable and there is no `funcall`. `mapv`
+and `map` with `'vector` become Julia broadcasting. See
+[compiler.md](compiler.md).
 
-O estado da compilação fica num `CEnv` (`new_env()`): um módulo Julia mais as
-macros e os globais definidos nele. Erros de forma inválida são `CompileError`.
+The compilation state lives in a `CEnv` (`new_env()`): a Julia module plus the
+macros and globals defined in it. Invalid-form errors are `CompileError`.
 
-## Loader e eval
+## Loader and eval
 
-O loader lê, compila e avalia **uma forma de topo por vez**. É por causa do
-*World Age* do Julia: um `defun` ou `defmacro` só existe para o código compilado
-depois de avaliado. `eval_string` faz o mesmo sobre texto. `compile_form`
-para no `Expr`. Veja [repl.md](repl.md).
+The loader reads, compiles and evaluates **one top-level form at a time**. This
+is because of Julia's *World Age*: a `defun` or `defmacro` only exists for code
+compiled after it has been evaluated. `eval_string` does the same over text.
+`compile_form` stops at the `Expr`. See [repl.md](repl.md).
 
 ## Runtime
 
-| Arquivo | Papel |
-|---------|-------|
-| `src/data.jl` | `print_str`, que imprime uma forma de modo que releia igual |
-| `src/core.jl` | o core científico (módulo `Prelude`): funções sobre `Vector`/`Matrix`/`Dict`, veja [core.md](core.md) |
-| `src/loader.jl` | `load_file`, `load_string` (uma forma de topo por vez), `find_source` (`.lisp`) |
-| `src/repl.jl` | REPL (Tab LaTeX), `main` (usado por `bin/lia`) |
+| File | Role |
+|------|------|
+| `src/data.jl` | `print_str`, which prints a form so that it reads back the same |
+| `src/core.jl` | the scientific core (module `Prelude`): functions over `Vector`/`Matrix`/`Dict`, see [core.md](core.md) |
+| `src/loader.jl` | `load_file`, `load_string` (one top-level form at a time), `find_source` (`.lisp`) |
+| `src/repl.jl` | REPL (LaTeX Tab), `main` (used by `bin/lia`) |
 
-**Estruturas de dados.** São as do Julia: `Vector`, `Matrix`, `Dict`, mutáveis e
-contíguas, sem `cons` nem sequências preguiçosas. As funções do core devolvem
-coleções novas e calculadas na hora, e o Julia especializa o código no tipo.
+**Data structures.** They are Julia's: `Vector`, `Matrix`, `Dict`, mutable and
+contiguous, with no `cons` or lazy sequences. Core functions return new
+collections, computed eagerly, and Julia specializes the code on the type.
 
-**Core.** `new_env` importa o `Prelude` no módulo do ambiente (`import_core!`),
-com os nomes em snake_case. Para acrescentar uma função, escreva-a em Julia em
-`src/core.jl` e exporte-a em `core_names`.
+**Core.** `new_env` imports `Prelude` into the environment's module
+(`import_core!`), with names in snake_case. To add a function, write it in Julia
+in `src/core.jl` and export it in `core_names`.
 
-## Testes
+## Tests
 
-`julia --project -e 'using Pkg; Pkg.test()'` roda tudo. Há um arquivo de testes
-por componente (`reader_test.jl`, `compiler_test.jl`, `core_test.jl`...) e um
-`*_edge_test.jl` com os casos de borda. `test/programs/` tem programas `.lisp` de
-exemplo, cada um com a saída esperada em `.out`.
+`julia --project -e 'using Pkg; Pkg.test()'` runs everything. There is one test
+file per component (`reader_test.jl`, `compiler_test.jl`, `core_test.jl`...) and
+an `*_edge_test.jl` with the edge cases. `test/programs/` has example `.lisp`
+programs, each with its expected output in `.out`.

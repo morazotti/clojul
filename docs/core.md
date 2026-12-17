@@ -1,72 +1,72 @@
-# Core científico
+# Scientific core
 
-O core é o módulo `Prelude` (`src/core.jl`): funções em Julia sobre `Vector`,
-`Matrix` e `Dict` nativos, com nomes de Common Lisp. Não há `cons` nem sequências
-preguiçosas: toda função de sequência recebe um vetor (ou `nil`, a sequência
-vazia) e devolve um vetor novo, contíguo e calculado na hora. Substitui
-`core.cljl`, `core.jl` e `fastpaths.jl` da base Clojure.
+The core is the `Prelude` module (`src/core.jl`): Julia functions over native
+`Vector`, `Matrix` and `Dict`, with Common Lisp names. There is no `cons` or lazy
+sequences: every sequence function takes a vector (or `nil`, the empty sequence)
+and returns a new vector, contiguous and computed eagerly. It replaces
+`core.cljl`, `core.jl` and `fastpaths.jl` from the Clojure base.
 
-`new_env` importa o core no módulo de cada ambiente (`import_core!`), então
-`(mapcar ...)`, `(reduce ...)` etc. já existem em `eval_string`. Nomes kebab-case
-viram snake_case: `remove-if` é `remove_if`.
+`new_env` imports the core into each environment's module (`import_core!`), so
+`(mapcar ...)`, `(reduce ...)` etc. already exist in `eval_string`. kebab-case
+names become snake_case: `remove-if` is `remove_if`.
 
-Convenções:
+Conventions:
 
-- Índices a partir de 1, como em `aref` e `(setf (aref v i) x)`.
-  `(subseq v início [fim])` inclui o fim.
-- Predicados do usuário valem pela regra do dialeto: só `nil` e `false` são falsos.
-- `sort` e `reverse` devolvem cópia; o argumento não muda.
-- As funções do Julia continuam valendo: `+ - * /`, `sum`, `maximum`, `cumsum`,
-  `reshape`, `zeros`, `rand`... (operadores do Julia, sem checagem de overflow nem
-  racionais).
+- Indices start at 1, as in `aref` and `(setf (aref v i) x)`.
+  `(subseq v start [end])` includes the end.
+- User predicates follow the dialect's rule: only `nil` and `false` are falsy.
+- `sort` and `reverse` return a copy; the argument does not change.
+- Julia's functions remain available: `+ - * /`, `sum`, `maximum`, `cumsum`,
+  `reshape`, `zeros`, `rand`... (Julia operators, with no overflow checking and
+  no rationals).
 
-## Funções
+## Functions
 
-| Grupo | Nomes |
+| Group | Names |
 |-------|-------|
-| Sequências | `vector length null first second third last rest butlast elt aref subseq copy-seq reverse append concatenate coerce` |
-| Ordem superior | `mapcar mapc mapcan filter remove remove-if remove-if-not remove-duplicates position position-if find find-if count-if member some every notany notevery reduce sort stable-sort` |
-| Funções | `identity constantly complement compose` |
-| Predicados | `atom listp vectorp arrayp numberp integerp rationalp floatp realp complexp stringp characterp symbolp functionp hash-table-p zerop plusp minusp evenp oddp` |
-| Números | `1+ 1- ceiling truncate signum random` |
+| Sequences | `vector length null first second third last rest butlast elt aref subseq copy-seq reverse append concatenate coerce` |
+| Higher-order | `mapcar mapc mapcan filter remove remove-if remove-if-not remove-duplicates position position-if find find-if count-if member some every notany notevery reduce sort stable-sort` |
+| Functions | `identity constantly complement compose` |
+| Predicates | `atom listp vectorp arrayp numberp integerp rationalp floatp realp complexp stringp characterp symbolp functionp hash-table-p zerop plusp minusp evenp oddp` |
+| Numbers | `1+ 1- ceiling truncate signum random` |
 | Arrays | `make-array array-dimensions array-dimension array-rank array-total-size vector-push-extend iota linspace eye` |
 | Hash tables | `hash-table-count hash-table-keys hash-table-values remhash clrhash maphash` |
-| Saída | `format princ prin1 terpri write-line pr-str` |
-| Álgebra linear | `dot cross norm det inv tr diag diagm kron eigvals eigen svd qr lu` |
-| Estatística | `mean median std var cor cov` |
-| Formas (macros) | `list` e os de sequência (`first rest append length`) também aceitam listas de formas |
+| Output | `format princ prin1 terpri write-line pr-str` |
+| Linear algebra | `dot cross norm det inv tr diag diagm kron eigvals eigen svd qr lu` |
+| Statistics | `mean median std var cor cov` |
+| Forms (macros) | `list` and the sequence ones (`first rest append length`) also accept lists of forms |
 
-```clojure
+```lisp
 (reduce + (mapcar (lambda (x) (* x x)) (iota 5)) :initial-value 10)   ;=> 40
 (sort #(3 1 2) >)                          ;=> [3, 2, 1]
-(make-array #(2 3) :initial-element 1.0)   ;=> matriz 2×3
+(make-array #(2 3) :initial-element 1.0)   ;=> 2×3 matrix
 (dot #(1 2 3) #(4 5 6))                    ;=> 32
 (format nil "~a = ~s~%" "x" "y")           ;=> "x = \"y\"\n"
 ```
 
-- `reduce` aceita `:initial-value` e `:from-end`; sem valor inicial e com
-  sequência vazia chama `(f)` (com `+`, é erro: o Julia não tem `+()`).
-- `make-array` sem `:initial-element` dá zeros (`Float64`, ou `:element-type`).
-- `format` entende `~a ~s ~d ~f ~% ~~`; destino `t` imprime, `nil` devolve a string.
-- `list` constrói uma forma (para macros). Para dados, use `vector` ou `#(...)`.
+- `reduce` accepts `:initial-value` and `:from-end`; with no initial value and an
+  empty sequence it calls `(f)` (with `+`, that is an error: Julia has no `+()`).
+- `make-array` without `:initial-element` gives zeros (`Float64`, or `:element-type`).
+- `format` understands `~a ~s ~d ~f ~% ~~`; destination `t` prints, `nil` returns the string.
+- `list` builds a form (for macros). For data, use `vector` or `#(...)`.
 
-## Casos que surpreendem
+## Surprising cases
 
-- `(reduce + nil)` é erro (`MethodError`): sem valor inicial, a sequência vazia
-  chama `(+)`. Passe `:initial-value`.
-- `(linspace 0 1 1)` lança o `ArgumentError` do Julia (os extremos diferem): com
-  um só ponto, use `n >= 2`.
-- `remove-duplicates` compara com `isequal` do Julia, não com `eql`. Um literal
-  `#(1 1.0)` já é um vetor `Float64`, e o resultado é `[1.0]`.
-- Índices fora dos limites (`elt`, `aref`, `subseq`) lançam o erro do Julia.
-- `mapcar`, `some` e `every` com sequências de tamanhos diferentes param na menor.
+- `(reduce + nil)` is an error (`MethodError`): with no initial value, the empty
+  sequence calls `(+)`. Pass `:initial-value`.
+- `(linspace 0 1 1)` raises Julia's `ArgumentError` (the endpoints differ): with
+  a single point, use `n >= 2`.
+- `remove-duplicates` compares with Julia's `isequal`, not `eql`. A literal
+  `#(1 1.0)` is already a `Float64` vector, and the result is `[1.0]`.
+- Out-of-bounds indices (`elt`, `aref`, `subseq`) raise Julia's error.
+- `mapcar`, `some` and `every` with sequences of different lengths stop at the shortest.
 
-## Limitação
+## Limitation
 
-O core é um módulo único compartilhado. `(defun first (x) ...)` com a mesma
-assinatura de uma função do core substitui o método para todos os ambientes;
-definir outra aridade só acrescenta um método.
+The core is a single shared module. `(defun first (x) ...)` with the same
+signature as a core function replaces the method for all environments; defining
+another arity only adds a method.
 
 ## Broadcasting
 
-`mapv` e `map` com `'vector` (issue `oou.3`) ficam fora do core.
+`mapv` and `map` with `'vector` (issue `oou.3`) are outside the core.

@@ -1,75 +1,74 @@
-# Compilador
+# Compiler
 
-O compilador converte uma forma lida pelo [reader](reader.md) num `Expr` do Julia,
-direto, sem árvore intermediária. A linguagem é Lisp-1 (funções e variáveis
-no mesmo espaço de nomes, sem `funcall`) com escopo léxico, o do Julia.
+The compiler converts a form read by the [reader](reader.md) into a Julia `Expr`,
+directly, with no intermediate tree. The language is Lisp-1 (functions and
+variables in the same namespace, no `funcall`) with lexical scope, Julia's.
 
-> Fora do escopo: escopo dinâmico, restarts e `values`. Funções como `list`,
-> `mapcar` e `reduce` vêm do [core](core.md).
+> Out of scope: dynamic scope, restarts and `values`. Functions such as `list`,
+> `mapcar` and `reduce` come from the [core](core.md).
 
 ```julia
 using Lia
 
-env = new_env()                          # módulo novo, com o core importado
+env = new_env()                          # new module, with the core imported
 eval_string("(defun dobro (x) (* 2 x)) (dobro 21)", env)   # => 42
-eval_form(read_string("(+ 1 2)"), env)   # avalia uma forma
-compile_form(read_string("(+ 1 2)"), env)  # só o Expr: :(1 + 2)
-macroexpand_form(form, env)              # expande a macro de topo da forma
+eval_form(read_string("(+ 1 2)"), env)   # evaluates a form
+compile_form(read_string("(+ 1 2)"), env)  # only the Expr: :(1 + 2)
+macroexpand_form(form, env)              # expands the form's top-level macro
 ```
 
-`eval_string` avalia as formas **uma por vez**, na ordem: um `defmacro` ou
-`defun` precisa estar avaliado antes de a forma seguinte ser compilada. Use o
-mesmo `env` entre as chamadas para manter definições. Erros de forma inválida
-são `CompileError`.
+`eval_string` evaluates the forms **one at a time**, in order: a `defmacro` or
+`defun` must be evaluated before the next form is compiled. Use the same `env`
+across calls to keep definitions. Invalid-form errors are `CompileError`.
 
-## Nomes
+## Names
 
-- kebab-case vira snake_case no Julia: `meu-nome` é `meu_nome`.
-- O nome do usuário é mantido no código gerado (sem sufixo `#N`); o `let` do Julia
-  dá o escopo léxico, então o sombreamento funciona:
-  `(let ((x 1)) (let ((x 2)) x))` dá `2`.
-- `a.b.c` é acesso qualificado (`a.b.c` no Julia); `Mod:nome` também.
-- `=`, `/=`, `eq`, `eql`, `equal` e `expt` viram `==`, `!=`, `===`, `===`, `==` e `^`.
-- `t` é `true` e `nil` é `nothing`.
-- Só `nil` e `false` são falsos; qualquer outro valor (inclusive `0`) é verdadeiro.
-- Símbolos que começam com `@` são macros do Julia: `(@time (f x))` chama `@time`.
-- `(:k mapa)` e `(:k mapa padrão)` buscam a chave em um `Dict`:
-  `(:b {:a 1} 0)` dá `0`.
-- `#(...)` e `#nA(...)` viram vetor e matriz; `{...}` vira `Dict`.
+- kebab-case becomes snake_case in Julia: `meu-nome` is `meu_nome`.
+- The user's name is kept in the generated code (no `#N` suffix); Julia's `let`
+  provides lexical scope, so shadowing works:
+  `(let ((x 1)) (let ((x 2)) x))` gives `2`.
+- `a.b.c` is qualified access (`a.b.c` in Julia); so is `Mod:name`.
+- `=`, `/=`, `eq`, `eql`, `equal` and `expt` become `==`, `!=`, `===`, `===`, `==` and `^`.
+- `t` is `true` and `nil` is `nothing`.
+- Only `nil` and `false` are falsy; any other value (including `0`) is truthy.
+- Symbols starting with `@` are Julia macros: `(@time (f x))` calls `@time`.
+- `(:k map)` and `(:k map default)` look up the key in a `Dict`:
+  `(:b {:a 1} 0)` gives `0`.
+- `#(...)` and `#nA(...)` become a vector and a matrix; `{...}` becomes a `Dict`.
 
-## Formas
+## Forms
 
-| Forma | O que faz |
+| Form | What it does |
 |-------|-----------|
-| `(quote x)` / `'x` | devolve `x` sem avaliar |
-| `(if teste então [senão])` | condicional |
-| `(progn f...)` | avalia em ordem, devolve a última |
-| `(when teste f...)`, `(unless teste f...)` | `if` sem senão, com corpo |
-| `(and ...)`, `(or ...)`, `(not x)` | lógicos; `and`/`or` devolvem o valor, não só `t`/`nil` |
-| `(cond (teste f...)... (t f...))` | vários testes; `(cond (x))` devolve o valor de `x` |
-| `(let ((x 1) (y 2)) f...)` | bindings **em paralelo**: um init não vê os nomes do mesmo `let` |
-| `(let* ((x 1) (y (+ x 1))) f...)` | bindings em sequência |
-| `(lambda (params) f...)` | função anônima |
-| `(defun nome (params) [doc] f...)` | define função global |
-| `(defmacro nome (params) [doc] f...)` | define macro (veja abaixo) |
-| `(defvar nome [valor])` | global; só define se ainda não existir |
-| `(defparameter nome [valor])` | global; sempre redefine |
-| `(setf lugar valor ...)`, `(setq ...)` | atribui, aceita vários pares |
-| `(dotimes (i n) f...)` | repete com `i` de `0` a `n-1` |
-| `(dolist (x seq) f...)` | itera sobre `seq`; `nil` é a lista vazia |
-| `(apply f a b seq)` | chama `f` com os argumentos e o conteúdo de `seq` |
+| `(quote x)` / `'x` | returns `x` unevaluated |
+| `(if test then [else])` | conditional |
+| `(progn f...)` | evaluates in order, returns the last |
+| `(when test f...)`, `(unless test f...)` | `if` without else, with a body |
+| `(and ...)`, `(or ...)`, `(not x)` | logical; `and`/`or` return the value, not just `t`/`nil` |
+| `(cond (test f...)... (t f...))` | several tests; `(cond (x))` returns the value of `x` |
+| `(let ((x 1) (y 2)) f...)` | **parallel** bindings: an init does not see the names of the same `let` |
+| `(let* ((x 1) (y (+ x 1))) f...)` | sequential bindings |
+| `(lambda (params) f...)` | anonymous function |
+| `(defun name (params) [doc] f...)` | defines a global function |
+| `(defmacro name (params) [doc] f...)` | defines a macro (see below) |
+| `(defvar name [value])` | global; only defines if it does not exist yet |
+| `(defparameter name [value])` | global; always redefines |
+| `(setf place value ...)`, `(setq ...)` | assigns, accepts several pairs |
+| `(dotimes (i n) f...)` | repeats with `i` from `0` to `n-1` |
+| `(dolist (x seq) f...)` | iterates over `seq`; `nil` is the empty list |
+| `(apply f a b seq)` | calls `f` with the arguments and the contents of `seq` |
 | `(make-hash-table)` | `Dict()` |
-| `(gethash chave tabela [padrão])` | `get(tabela, chave, padrão)`; sem padrão, `nil` |
-| `(-> x (f a) g)` | `(g (f x a))`: `x` entra como primeiro argumento |
-| `(->> x (f a) g)` | `(g (f a x))`: `x` entra como último argumento |
+| `(gethash key table [default])` | `get(table, key, default)`; without a default, `nil` |
+| `(-> x (f a) g)` | `(g (f x a))`: `x` goes in as the first argument |
+| `(->> x (f a) g)` | `(g (f a x))`: `x` goes in as the last argument |
 
-`let`, `lambda`, `dotimes` e `dolist` criam uma variável nova a cada iteração ou
-chamada: um `lambda` criado dentro de um laço captura o valor daquela iteração,
-não uma variável compartilhada.
+`let`, `lambda`, `dotimes` and `dolist` create a new variable on each iteration
+or call: a `lambda` created inside a loop captures that iteration's value, not a
+shared variable.
 
-### Lista de parâmetros
+### Parameter list
 
-```clojure
+```lisp
 (defun f (a &optional (b 10) &rest r) (tuple a b r))
 (f 1)           ;=> (1, 10, ())
 (f 1 2 3 4)     ;=> (1, 2, (3, 4))
@@ -78,29 +77,28 @@ não uma variável compartilhada.
 (g)             ;=> 2
 ```
 
-- `&optional (nome padrão)`; sem padrão, o valor é `nil`.
-- `&rest nome` deve ser o último parâmetro, e só pode haver um.
-- `&key` vira argumento nomeado do Julia: do lado Lisp ainda não há como passar
-  `:b 5`; chamando de Julia, `g(b=5)`.
-- `(x::T)` declara tipo: `(defun f ((:: x Int)) x)` (ou `x::Int` já lido pelo reader).
-- Nome de parâmetro repetido ou `&rest` mal posto é `CompileError`.
+- `&optional (name default)`; without a default, the value is `nil`.
+- `&rest name` must be the last parameter, and there can be only one.
+- `&key` becomes a Julia keyword argument: on the Lisp side there is still no
+  way to pass `:b 5`; calling from Julia, `g(b=5)`.
+- `(x::T)` declares a type: `(defun f ((:: x Int)) x)` (or `x::Int` already read by the reader).
+- A repeated parameter name or a misplaced `&rest` is a `CompileError`.
 
 ### setf
 
-Os lugares aceitos:
+Accepted places:
 
-```clojure
-(setf x 10)                          ; variável
+```lisp
+(setf x 10)                          ; variable
 (setf (aref v 2) 9)                  ; v[2] = 9
-(setf (gethash :a tabela) 1)         ; tabela[:a] = 1
-(setf Mod:campo 3)                   ; campo qualificado
+(setf (gethash :a table) 1)         ; table[:a] = 1
+(setf Mod:campo 3)                   ; qualified field
 ```
 
-Os índices de `aref` são os do Julia, a partir de 1. Um `setf` de dentro de
-`defun`, `let` ou `lambda` num global declarado por `defvar`/`defparameter`
-atribui ao global:
+`aref` indices are Julia's, starting at 1. A `setf` inside a `defun`, `let` or
+`lambda` on a global declared by `defvar`/`defparameter` assigns to the global:
 
-```clojure
+```lisp
 (defvar n 1)
 (defun bump () (setf n (+ n 1)))
 (bump) n         ;=> 2
@@ -108,51 +106,51 @@ atribui ao global:
 
 ## Broadcasting
 
-`mapv` e `(map 'vector ...)` aplicam uma função elemento a elemento, com a
-sintaxe de ponto do Julia:
+`mapv` and `(map 'vector ...)` apply a function element by element, using
+Julia's dot syntax:
 
-```clojure
+```lisp
 (mapv + #(1 2 3) #(10 20 30))        ;=> [11, 22, 33]    (+).(a, b)
 (mapv sin x)                         ; sin.(x)
-(map 'vector f a b)                  ; f.(a, b), o mesmo que (mapv f a b)
-(mapv + #(1 2 3) 1)                  ;=> [2, 3, 4]       escalar se estende
+(map 'vector f a b)                  ; f.(a, b), same as (mapv f a b)
+(mapv + #(1 2 3) 1)                  ;=> [2, 3, 4]       scalar is broadcast
 (mapv + #(1 2) (mapv * #(3 4) #(5 6)))   ;=> [16, 26]
 ```
 
-- A função pode ser um operador, uma função do Julia, um local ou um `lambda`:
-  `(mapv (lambda (x) (* x x)) #(1 2 3))`. `=` e `/=` valem como `==` e `!=`.
-- Chamadas aninhadas fundem num só laço, como no Julia.
-- Funciona com matrizes: `(mapv + #2A((1 2) (3 4)) 1)` dá `[2 3; 4 5]`.
-- Tamanhos incompatíveis dão `DimensionMismatch`, do Julia.
-- Só escalares não dão erro: `(mapv + 1 2)` é `3`.
-- `(map f coll)`, sem `'vector`, continua sendo o `map` do Julia. Outro tipo de
-  resultado, como `(map 'list ...)`, é `CompileError`; também `(mapv f)` sem
-  coleção.
+- The function can be an operator, a Julia function, a local or a `lambda`:
+  `(mapv (lambda (x) (* x x)) #(1 2 3))`. `=` and `/=` stand for `==` and `!=`.
+- Nested calls fuse into a single loop, as in Julia.
+- Works with matrices: `(mapv + #2A((1 2) (3 4)) 1)` gives `[2 3; 4 5]`.
+- Incompatible sizes give Julia's `DimensionMismatch`.
+- Scalars only do not error: `(mapv + 1 2)` is `3`.
+- `(map f coll)`, without `'vector`, is still Julia's `map`. Another result
+  type, such as `(map 'list ...)`, is a `CompileError`; so is `(mapv f)` without
+  a collection.
 
 ## Macros
 
-`defmacro` define uma função chamada na compilação com as formas **não
-avaliadas**; o que ela devolve é compilado no lugar da chamada.
+`defmacro` defines a function called at compile time with the **unevaluated**
+forms; what it returns is compiled in place of the call.
 
-```clojure
+```lisp
 (defmacro unless2 (c a b) `(if ,c ,b ,a))
 (unless2 false 1 2)    ;=> 1
 ```
 
-- Quasiquote: `` ` `` com `,` (insere o valor) e `,@` (insere os elementos de
-  uma lista; `nil` não insere nada). Quasiquotes aninhados são aceitos.
-- **Macros não são higiênicas**, como em Common Lisp: o compilador não renomeia
-  nada. Para uma variável temporária dentro da macro, use `gensym`.
-- Um local com o mesmo nome sombreia a macro.
-- O corpo da macro roda na hora da definição. Erros dentro dele só aparecem ao
-  expandir.
-- `macroexpand_form(forma, env)` expande a macro de topo até não ser mais uma
-  chamada de macro.
-- Chamar a macro com número errado de argumentos é `CompileError`.
+- Quasiquote: `` ` `` with `,` (inserts the value) and `,@` (inserts the elements
+  of a list; `nil` inserts nothing). Nested quasiquotes are accepted.
+- **Macros are not hygienic**, as in Common Lisp: the compiler renames nothing.
+  For a temporary variable inside the macro, use `gensym`.
+- A local with the same name shadows the macro.
+- The macro body runs at definition time. Errors inside it only show up on
+  expansion.
+- `macroexpand_form(form, env)` expands the top-level macro until it is no longer
+  a macro call.
+- Calling a macro with the wrong number of arguments is a `CompileError`.
 
-## Limitações conhecidas
+## Known limitations
 
-- `(let ((t 1)) t)` ignora o binding de `t`: `t` é sempre `true`.
-- `(+)` sem argumentos falha: o Julia não tem `+()`.
-- `,@` aceita um valor que não é lista (`,@5` vira o elemento `5`).
-- `(map)` sem argumentos vaza o `MethodError` do Julia em vez de `CompileError`.
+- `(let ((t 1)) t)` ignores the binding of `t`: `t` is always `true`.
+- `(+)` with no arguments fails: Julia has no `+()`.
+- `,@` accepts a value that is not a list (`,@5` becomes the element `5`).
+- `(map)` with no arguments leaks Julia's `MethodError` instead of `CompileError`.
