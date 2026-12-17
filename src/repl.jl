@@ -83,8 +83,10 @@ _load_history() = isfile(HISTORY_FILE) ? filter(!isempty, split(read(HISTORY_FIL
 
 function _save_history(hist)
     try
-        write(HISTORY_FILE, join(last(hist, 500), HISTORY_SEP))
-    catch
+        write(HISTORY_FILE, join(Base.last(hist, 500), HISTORY_SEP))
+    catch e
+        e isa InterruptException && rethrow()
+        @warn "não foi possível gravar o histórico" HISTORY_FILE exception=e
     end
 end
 
@@ -142,6 +144,67 @@ function _repl_loop(input, out, err, prompt, history, hist)
 end
 
 """
+    repl_tty(; history=true)
+
+REPL interativo com edição de linha embutida (REPL.LineEdit do stdlib): setas,
+Home/End, Ctrl-A/E/K/U/W, histórico com cima/baixo e Ctrl-R. Enter com a forma
+incompleta insere uma nova linha no editor. Ctrl-D (linha vazia) sai; Ctrl-C
+descarta a linha. Só deve ser usado quando stdin e stdout são terminais.
+"""
+function repl_tty(; history::Bool=true)
+    term = REPL.Terminals.TTYTerminal(get(ENV, "TERM", "dumb"), stdin, stdout, stderr)
+    hp = REPL.REPLHistoryProvider(Dict{Symbol,Any}())
+    entries = history ? _load_history() : String[]
+    prompt = REPL.LineEdit.Prompt(
+        () -> string(print_str(current_ns().name), "=> ");
+        prompt_prefix="\e[32m", prompt_suffix="\e[0m",
+        on_enter=s -> input_complete(REPL.LineEdit.input_string(s)))
+    prompt.hist = hp
+    hp.mode_mapping[:clojul] = prompt
+    prompt.keymap_dict = REPL.LineEdit.keymap(Dict{Any,Any}[
+        REPL.LineEdit.history_keymap, REPL.LineEdit.default_keymap, REPL.LineEdit.escape_defaults])
+    _remember!(e) = push!(hp.history, REPL.HistEntry(:clojul, REPL.now(REPL.UTC), e, 0))
+    foreach(_remember!, entries)
+    REPL.history_reset_state(hp)
+    interface = REPL.LineEdit.ModalInterface([prompt])
+    s = REPL.LineEdit.init_state(term, interface)
+    _init_repl_vars!(current_ns())
+    while true
+        local buf, ok
+        try
+            buf, ok, _ = REPL.LineEdit.prompt!(term, interface, s)
+        catch e
+            e isa InterruptException || rethrow()
+            Base.println(stdout, "^C")
+            continue
+        end
+        ok || (Base.println(stdout); break)
+        text = String(take!(buf))
+        isempty(strip(text)) && continue
+        strip(text) in (":quit", ":q", "(exit)", "(quit)") && break
+        push!(entries, text)
+        _remember!(text)
+        REPL.history_reset_state(hp)
+        _repl_eval(text, stdout, stdout)
+    end
+    history && _save_history(entries)
+    nothing
+end
+
+"REPL do `clojul` sem argumentos: com edição de linha em terminal, simples em pipe."
+function _interactive_repl()
+    if stdin isa Base.TTY && stdout isa Base.TTY
+        try
+            return repl_tty()
+        catch e
+            e isa InterruptException && rethrow()
+            Base.println(stderr, "clojul: edição de linha indisponível (", sprint(showerror, e), "); usando REPL simples")
+        end
+    end
+    repl(stdin, stdout; history=true)
+end
+
+"""
     run_file(path; err=stderr) -> Bool
 
 Executa o arquivo forma a forma no namespace corrente. Em erro, imprime
@@ -180,7 +243,7 @@ uso: clojul [opções] [arquivo.cljl [args...]]
 "Ponto de entrada de `clojul`; devolve o código de saída."
 function main(args::AbstractVector{<:AbstractString}=ARGS)
     if isempty(args)
-        repl(stdin, stdout; history=true)
+        _interactive_repl()
         return 0
     end
     a = args[1]
@@ -202,7 +265,7 @@ function main(args::AbstractVector{<:AbstractString}=ARGS)
         length(args) >= 2 || (Base.println(stderr, "clojul: -i precisa de um arquivo"); return 2)
         is_legacy_source(args[2]) && Base.println(stderr, "clojul: aviso: extensão .clj é legada; prefira .cljl")
         ok = run_file(args[2])
-        repl(stdin, stdout; history=true)
+        _interactive_repl()
         return ok ? 0 : 1
     elseif startswith(a, "-")
         Base.println(stderr, "clojul: opção desconhecida: ", a); print(stderr, USAGE)

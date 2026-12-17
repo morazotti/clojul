@@ -24,6 +24,7 @@ using Clojul
     include("core_clj_edge_test.jl")
     include("repl_test.jl")
     include("repl_edge_test.jl")
+    include("repl_tty_test.jl")
     include("core_natives_test.jl")
     include("print_limits_test.jl")
     include("programs_test.jl")

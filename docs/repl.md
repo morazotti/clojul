@@ -25,11 +25,19 @@ user=> (+ 1
 - **Entrada multi-linha**: se a forma está incompleta (parênteses, colchetes ou
   strings abertos), o REPL continua lendo com o prompt `#_=> `.
 - **Erros não encerram o REPL**: a mensagem é impressa e o prompt volta.
-- **Saída**: `:quit`, `:q`, `(exit)`, `(quit)` ou Ctrl-D.
-- **Histórico**: as entradas ficam em `~/.clojul_history` (últimas 500).
+- **Saída**: `:quit`, `:q`, `(exit)`, `(quit)` ou Ctrl-D (linha vazia).
+- **Histórico**: as entradas ficam em `~/.clojul_history` (últimas 500) e
+  são carregadas na próxima sessão.
+- **Edição de linha** (em terminal, embutida, sem `rlwrap`): setas esquerda/direita,
+  Home/End, Ctrl-A/E (início/fim), Ctrl-K/U/W (apagar até o fim/início/palavra),
+  cima/baixo (histórico), Ctrl-R (busca no histórico). Em entrada multi-linha o
+  Enter dentro de uma forma aberta insere nova linha no editor (a linha seguinte
+  fica alinhada ao prompt, sem o marcador `#_=>`), e as setas
+  cima/baixo movem o cursor entre as linhas. Ctrl-C descarta a linha atual.
+- **Sem terminal** (pipe, redirecionamento, testes): o REPL usa o laço simples
+  linha a linha, com o prompt `#_=> ` de continuação e sem edição.
 - **Saída limitada**: o REPL imprime no máximo 100 elementos por coleção
   (`*print-length*` = 100); veja [Limites de impressão](#limites-de-impressão).
-- **Setas e edição de linha**: o REPL não as traz; use `rlwrap bin/clojul`.
 
 ### Resultados anteriores
 
