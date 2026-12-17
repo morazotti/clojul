@@ -105,6 +105,14 @@ div(x, y, zs...) = foldl(div2, zs; init=div2(x, y))
 
 inc(x) = add(x, 1)
 dec(x) = sub(x, 1)
+
+# Variantes sem checagem: Int64 dá a volta (wrap-around), como no Clojure.
+unchecked_add(x, y) = Base.:+(_num(x), _num(y))
+unchecked_subtract(x, y) = Base.:-(_num(x), _num(y))
+unchecked_multiply(x, y) = Base.:*(_num(x), _num(y))
+unchecked_inc(x) = unchecked_add(x, 1)
+unchecked_dec(x) = unchecked_subtract(x, 1)
+unchecked_negate(x) = Base.:-(_num(x))
 quot(x, y) = Base.div(_num(x), _num(y))
 rem(x, y) = Base.rem(_num(x), _num(y))
 mod(x, y) = Base.mod(_num(x), _num(y))
@@ -227,6 +235,9 @@ const CORE = Dict{String,Any}(
     "+" => add, "-" => sub, "*" => mul, "/" => div,
     "<" => lt, ">" => gt, "<=" => le, ">=" => ge, "==" => num_eq,
     "=" => equiv, "not" => not_,
+    "unchecked-add" => unchecked_add, "unchecked-subtract" => unchecked_subtract,
+    "unchecked-multiply" => unchecked_multiply, "unchecked-inc" => unchecked_inc,
+    "unchecked-dec" => unchecked_dec, "unchecked-negate" => unchecked_negate,
     "inc" => inc, "dec" => dec, "quot" => quot, "rem" => rem, "mod" => mod,
     "first" => first, "rest" => rest, "next" => next, "cons" => cons,
     "second" => second, "last" => last, "seq" => seq,

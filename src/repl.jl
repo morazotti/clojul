@@ -1,7 +1,7 @@
 # REPL e linha de comando.
 #
 # - repl(in, out)    laço ler-avaliar-imprimir; entrada incompleta continua lendo
-# - run_file(path)   executa um arquivo .clj no namespace corrente
+# - run_file(path)   executa um arquivo .cljl (ou .cljc/.clj) no namespace corrente
 # - main(args)       ponto de entrada de `clojul` (bin/clojul)
 #
 # O REPL mantém *1, *2, *3 (últimos resultados) e *e (última exceção) como
@@ -66,7 +66,7 @@ function _repl_eval(text::AbstractString, out::IO, err::IO)
         try
             v = eval_form(f, current_ns())
             _push_result!(current_ns(), v)   # (ns ...) pode ter trocado o ns
-            Base.println(out, print_str(v))
+            Base.println(out, Base.invokelatest(print_str, v))
         catch e
             e isa InterruptException && rethrow()
             _report_error(err, e)
@@ -169,11 +169,11 @@ function run_file(path::AbstractString; err::IO=stderr)
 end
 
 const USAGE = """
-uso: clojul [opções] [arquivo.clj [args...]]
+uso: clojul [opções] [arquivo.cljl [args...]]
   (sem argumentos)   inicia o REPL
-  arquivo.clj        executa o arquivo
+  arquivo.cljl       executa o arquivo
   -e EXPR            avalia EXPR e imprime o resultado
-  -i arquivo.clj     executa o arquivo e entra no REPL
+  -i arquivo.cljl    executa o arquivo e entra no REPL
   -h, --help         esta ajuda
 """
 
@@ -191,7 +191,7 @@ function main(args::AbstractVector{<:AbstractString}=ARGS)
         length(args) >= 2 || (Base.println(stderr, "clojul: -e precisa de uma expressão"); return 2)
         try
             for f in read_all(args[2])
-                Base.println(print_str(eval_form(f, current_ns())))
+                Base.println(Base.invokelatest(print_str, eval_form(f, current_ns())))
             end
         catch e
             _report_error(stderr, e)
@@ -200,6 +200,7 @@ function main(args::AbstractVector{<:AbstractString}=ARGS)
         return 0
     elseif a == "-i"
         length(args) >= 2 || (Base.println(stderr, "clojul: -i precisa de um arquivo"); return 2)
+        is_legacy_source(args[2]) && Base.println(stderr, "clojul: aviso: extensão .clj é legada; prefira .cljl")
         ok = run_file(args[2])
         repl(stdin, stdout; history=true)
         return ok ? 0 : 1
@@ -207,6 +208,7 @@ function main(args::AbstractVector{<:AbstractString}=ARGS)
         Base.println(stderr, "clojul: opção desconhecida: ", a); print(stderr, USAGE)
         return 2
     end
+    is_legacy_source(a) && Base.println(stderr, "clojul: aviso: extensão .clj é legada; prefira .cljl")
     _set_var!(current_ns(), "*command-line-args*", list(args[2:end]...))
     return run_file(a) ? 0 : 1
 end

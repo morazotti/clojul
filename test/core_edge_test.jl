@@ -71,6 +71,35 @@ import Clojul: CORE
         @test C["pr-str"](V(1//2)) == "[1/2]"
     end
 
+    @testset "unchecked: bordas" begin
+        mx, mn = typemax(Int), typemin(Int)
+        for f in ("unchecked-add", "unchecked-subtract", "unchecked-multiply")
+            @test_throws ArgumentError C[f](true, 1)
+            @test_throws ArgumentError C[f](1, nothing)
+            @test_throws ArgumentError C[f]("a", 1)
+        end
+        for f in ("unchecked-inc", "unchecked-dec", "unchecked-negate")
+            @test_throws ArgumentError C[f](nothing)
+            @test_throws ArgumentError C[f](false)
+        end
+        @test C["unchecked-add"](mn, -1) == mx
+        @test C["unchecked-subtract"](mx, -1) == mn
+        @test C["unchecked-multiply"](mn, -1) == mn
+        @test C["unchecked-multiply"](mx, mx) == 1
+        @test C["unchecked-add"](1.5, 2) == 3.5          # float sem wrap
+        @test C["unchecked-inc"](mx) isa Int
+        # versões checadas continuam lançando
+        @test_throws OverflowError C["+"](mx, 1)
+        @test_throws OverflowError C["-"](mn, 1)
+        @test_throws OverflowError C["*"](mx, 2)
+        @test_throws OverflowError C["inc"](mx)
+        @test_throws OverflowError C["dec"](mn)
+        # como valor de primeira classe, via eval
+        @test eval_string("(apply unchecked-add [9223372036854775807 1])") == mn
+        @test eval_string("(reduce unchecked-multiply [9223372036854775807 2])") == -2
+        @test eval_string("(map unchecked-inc [9223372036854775807 1])") == eval_string("[$mn 2]") ||
+              collect(eval_string("(map unchecked-inc [9223372036854775807 1])")) == [mn, 2]
+    end
     @testset "construtores" begin
         @test C["vec"](nothing) == V() && C["vec"](hashmap(1, 2)) == V(V(1, 2))
         @test C["set"](nothing) == hashset() && C["set"]("aab") == hashset('a', 'b')
