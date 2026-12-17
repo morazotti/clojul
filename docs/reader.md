@@ -4,10 +4,6 @@ O reader lê texto Lisp (dialeto Common Lisp, Lisp-1) e devolve **formas**: valo
 e `Expr` do Julia comuns, sem tipos próprios de estrutura de dados. Não há listas,
 vetores ou mapas persistentes.
 
-> Estado: na migração para Common Lisp só o reader e o modelo de dados estão
-> ativos. O analyzer, o emitter, o core e o REPL ainda são os da versão Clojure e
-> não são carregados por `using Lia` até as próximas etapas.
-
 ```julia
 using Lia
 
