@@ -39,12 +39,14 @@ struct CEnv
     macros::Dict{Symbol,Any}
     globals::Set{Symbol}
     locals::Set{Symbol}
+    ftypes::Dict{Symbol,Any}   # (declaim (ftype ...)): nome -> (tipos dos params, retorno)
+    opts::Dict{Symbol,Int}     # (declaim (optimize ...)): qualidade -> valor
 end
 function new_env(mod::Module=Module())
     import_core!(mod)
-    CEnv(mod, Dict{Symbol,Any}(), Set{Symbol}(), Set{Symbol}())
+    CEnv(mod, Dict{Symbol,Any}(), Set{Symbol}(), Set{Symbol}(), Dict{Symbol,Any}(), Dict{Symbol,Int}())
 end
-_bind(env::CEnv, names) = CEnv(env.mod, env.macros, env.globals, union(env.locals, names))
+_bind(env::CEnv, names) = CEnv(env.mod, env.macros, env.globals, union(env.locals, names), env.ftypes, env.opts)
 
 # ---- utilitários ------------------------------------------------------------
 
@@ -366,9 +368,14 @@ end
     end
 end
 
+# (safety 0) desliga as asserções de tipo (the e retorno de ftype)
+_checks(e) = get(e.opts, :safety, 1) > 0
+
 @special "the" a e begin
     _arity("the", a, 2)
-    Expr(:(::), compile_form(a[2], e), julia_type(a[1]))
+    T = julia_type(a[1])
+    v = compile_form(a[2], e)
+    _checks(e) ? Expr(:(::), v, T) : v
 end
 @special "declare" a e throw(CompileError("declare só vale no início do corpo de defun/lambda/let"))
 
@@ -381,10 +388,69 @@ _strip_doc(body) = length(body) > 1 && body[1] isa AbstractString ? body[2:end] 
     name = a[1]
     name isa Symbol || throw(CompileError("defun: nome inválido $(print_str(name))"))
     decls, body = parse_declarations(_strip_doc(a[3:end]))
-    params, names = _lambda_list(a[2], e, decls)
+    ll = a[2]
+    ret = nothing
+    if haskey(e.ftypes, kebab_to_snake(name))
+        argts, ret = e.ftypes[kebab_to_snake(name)]
+        decls = merge(_ftype_decls(ll, argts), decls)   # declare vence o ftype
+    end
+    params, names = _lambda_list(ll, e, decls)
     push!(e.globals, kebab_to_snake(name))
-    Expr(:function, Expr(:call, kebab_to_snake(name), params...),
-         _body_or_nil(body, _bind(e, names)))
+    b = _body_or_nil(body, _bind(e, names))
+    ret !== nothing && _checks(e) && (b = Expr(:block, Expr(:(::), b, ret)))
+    Expr(:function, Expr(:call, kebab_to_snake(name), params...), b)
+end
+
+# tipos do ftype nos parâmetros obrigatórios, em ordem (param => tipo)
+function _ftype_decls(ll, argts)
+    d = Dict{Symbol,Any}()
+    _islist(ll) || return d
+    for (p, T) in zip(ll.args, argts)
+        p isa Symbol && startswith(String(p), "&") && break
+        p isa Symbol && (d[kebab_to_snake(p)] = T)
+    end
+    d
+end
+
+function _declaim_ftype(rest, e)
+    for f in rest[2:end]
+        f isa Symbol || throw(CompileError("declaim: nome inválido em ftype: $(print_str(f))"))
+    end
+    spec = rest[1]
+    _islist(spec) && _head(spec) === :function && length(spec.args) == 3 && _islist(spec.args[2]) ||
+        throw(CompileError("declaim: ftype espera (function (tipos...) retorno), veio $(print_str(spec))"))
+    argts = Any[]
+    for t in spec.args[2].args
+        t isa Symbol && startswith(String(t), "&") && break
+        push!(argts, julia_type(t))
+    end
+    r = spec.args[3]
+    ret = (r === Symbol("*") || r === :t || r === true) ? nothing : julia_type(r)
+    for f in rest[2:end]
+        e.ftypes[kebab_to_snake(f)] = (argts, ret)
+    end
+end
+
+# (declaim (ftype ...)) (declaim (optimize (safety 0))): valem para os defun seguintes
+@special "declaim" a e begin
+    for d in a
+        _islist(d) && !isempty(d.args) && d.args[1] isa Symbol ||
+            throw(CompileError("declaim: declaração inválida $(print_str(d))"))
+        h, rest = d.args[1], d.args[2:end]
+        if h === :ftype
+            isempty(rest) && throw(CompileError("declaim: (ftype ...) sem tipo"))
+            _declaim_ftype(rest, e)
+        elseif h === :optimize
+            for q in rest
+                name, v = q isa Symbol ? (q, 1) :
+                    _islist(q) && length(q.args) == 2 && q.args[1] isa Symbol && q.args[2] isa Integer ?
+                    (q.args[1], q.args[2]) :
+                    throw(CompileError("declaim: optimize inválido $(print_str(q))"))
+                e.opts[name] = v
+            end
+        end   # demais declaims (inline, special, ...) são aceitos e ignorados
+    end
+    nothing
 end
 
 @special "defmacro" a e begin
