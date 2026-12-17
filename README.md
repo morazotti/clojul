@@ -200,6 +200,7 @@ as in Common Lisp. See [docs/macros.md](docs/macros.md).
 - [docs/types.md](docs/types.md): types, `declare`/`the`/`declaim`, `defmethod`, `eql`, `defstruct`, type stability.
 - [docs/repl.md](docs/repl.md): loader, REPL and command line.
 - [docs/aot.md](docs/aot.md): `lia compile`, ahead-of-time `.jl` modules from `.lisp`.
+- [docs/startup.md](docs/startup.md): startup time, the precompile workload and `bench/startup_bench.sh`.
 
 ## Repository layout
 

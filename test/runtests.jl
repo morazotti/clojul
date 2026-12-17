@@ -40,6 +40,7 @@ using Lia
     include("loader_edge_test.jl")
     include("aot_test.jl")
     include("aot_edge_test.jl")
+    include("startup_test.jl")
     include("repl_test.jl")
     include("repl_tty_test.jl")
 end
