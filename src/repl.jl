@@ -75,6 +75,7 @@ function _repl_eval(text::AbstractString, out::IO, err::IO)
     end
 end
 
+const REPL_PRINT_LENGTH = 100
 const HISTORY_FILE = joinpath(homedir(), ".clojul_history")
 const HISTORY_SEP = "\n\x01\n"
 
@@ -98,6 +99,21 @@ de continuação). `:quit`, `(exit)` ou EOF encerram. Erros são impressos em
 """
 function repl(input::IO=stdin, out::IO=stdout; err::IO=out, prompt::Bool=true, history::Bool=false)
     hist = history ? _load_history() : String[]
+    # REPL: *print-length* padrão 100 (scripts e -e seguem nil); restaurado ao sair
+    old_default = DEFAULT_PRINT_LENGTH[]
+    DEFAULT_PRINT_LENGTH[] = REPL_PRINT_LENGTH
+    for ns in values(NAMESPACES)
+        _modvar(ns.mod, Symbol("*print-length*")) === nothing &&
+            _set_var!(ns, "*print-length*", REPL_PRINT_LENGTH)
+    end
+    try
+        _repl_loop(input, out, err, prompt, history, hist)
+    finally
+        DEFAULT_PRINT_LENGTH[] = old_default
+    end
+end
+
+function _repl_loop(input, out, err, prompt, history, hist)
     _init_repl_vars!(current_ns())
     buf = ""
     while true

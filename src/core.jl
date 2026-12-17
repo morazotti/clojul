@@ -190,7 +190,7 @@ print_str(io::IO, x::Rational) = print(io, numerator(x), '/', denominator(x))
 
 # Forma "para humanos" (print/str): strings e chars crus no nível de topo.
 _display(io::IO, x::Union{AbstractString,Char}) = print(io, x)
-_display(io::IO, x) = print_str(io, x)
+_display(io::IO, x) = print_str(_print_ctx(io), x)
 
 str_part(::Nothing) = ""
 str_part(x::Union{AbstractString,Char}) = string(x)

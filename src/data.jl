@@ -229,16 +229,44 @@ end
 
 _qname(ns, name) = ns === nothing ? name : string(ns, "/", name)
 
-function _print_seq(io::IO, open, close, xs)
+# Limites de impressão vêm do contexto do IO (:clj_length, :clj_level) e a
+# profundidade corrente em :clj_depth; ver `_print_ctx`.
+_plimit(io::IO, k) = (v = Base.get(io, k, nothing); v isa Integer ? Int(v) : nothing)
+
+function _child_io(io::IO)
+    _plimit(io, :clj_level) === nothing && return io
+    IOContext(io, :clj_depth => Base.get(io, :clj_depth, 0) + 1)
+end
+
+# Imprime os elementos de `xs` entre open/close com os limites do contexto.
+# Consome no máximo `*print-length*` + 1 elementos de `xs`; `emit(io, x)`
+# imprime um elemento. `sep` separa os elementos.
+function _print_items(io::IO, open, close, xs, emit, sep=' ')
+    lvl = _plimit(io, :clj_level)
+    if lvl !== nothing && Base.get(io, :clj_depth, 0) >= lvl
+        print(io, '#')
+        return
+    end
+    n = _plimit(io, :clj_length)
+    cio = _child_io(io)
     print(io, open)
-    first = true
-    for x in xs
-        first || print(io, ' ')
-        first = false
-        print_str(io, x)
+    i = 0
+    st = iterate(xs)
+    while st !== nothing
+        if n !== nothing && i >= n
+            i > 0 && print(io, sep)
+            print(io, "...")
+            break
+        end
+        i > 0 && print(io, sep)
+        emit(cio, st[1])
+        i += 1
+        st = iterate(xs, st[2])
     end
     print(io, close)
 end
+
+_print_seq(io::IO, open, close, xs) = _print_items(io, open, close, xs, print_str)
 
 print_str(io::IO, ::Nothing) = print(io, "nil")
 print_str(io::IO, x::Bool) = print(io, x)
@@ -255,17 +283,25 @@ print_str(io::IO, l::PList) = _print_seq(io, '(', ')', l.items)
 print_str(io::IO, v::PVector) = _print_seq(io, '[', ']', v.items)
 print_str(io::IO, s::PSet) = _print_seq(io, "#{", '}', s.ks)
 function print_str(io::IO, m::PMap)
-    print(io, '{')
-    for (i, k) in enumerate(m.ks)
-        i > 1 && print(io, ", ")
-        print_str(io, k)
-        print(io, ' ')
-        print_str(io, m.d[k])
-    end
-    print(io, '}')
+    _print_items(io, '{', '}', m.ks, (cio, k) -> (print_str(cio, k); print(cio, ' '); print_str(cio, m.d[k])), ", ")
 end
 print_str(io::IO, x) = print(io, x)
 
-print_str(x) = sprint(print_str, x)
+# Valor da global `name` em `mod`, ou nothing. invokelatest: o binding pode ter
+# sido criado/alterado por Core.eval nesta mesma chamada (world age).
+_modvar(mod::Module, name::Symbol) =
+    Base.invokelatest(() -> isdefined(mod, name) ? getglobal(mod, name) : nothing)
+
+# Valor da var `name` (*print-length*/*print-level*) no namespace corrente.
+_print_var(name::Symbol) = isassigned(CURRENT_NS) ? _modvar(current_ns().mod, name) : nothing
+
+"IO com os limites de `*print-length*` e `*print-level*` do namespace corrente."
+function _print_ctx(io::IO)
+    n, l = _print_var(Symbol("*print-length*")), _print_var(Symbol("*print-level*"))
+    n isa Integer || l isa Integer || return io
+    IOContext(io, :clj_length => n, :clj_level => l, :clj_depth => 0)
+end
+
+print_str(x) = sprint(io -> print_str(_print_ctx(io), x))
 
 Base.show(io::IO, x::Union{Sym,Keyword,Coll}) = print_str(io, x)
