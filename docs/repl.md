@@ -27,6 +27,8 @@ user=> (+ 1
 - **Erros não encerram o REPL**: a mensagem é impressa e o prompt volta.
 - **Saída**: `:quit`, `:q`, `(exit)`, `(quit)` ou Ctrl-D.
 - **Histórico**: as entradas ficam em `~/.clojul_history` (últimas 500).
+- **Saída limitada**: o REPL imprime no máximo 100 elementos por coleção
+  (`*print-length*` = 100); veja [Limites de impressão](#limites-de-impressão).
 - **Setas e edição de linha**: o REPL não as traz; use `rlwrap bin/clojul`.
 
 ### Resultados anteriores
@@ -46,6 +48,40 @@ user=> (* *1 10)
 ```
 
 Uma avaliação com erro não altera `*1`; ela só atualiza `*e`.
+
+## Limites de impressão
+
+`*print-length*` e `*print-level*` limitam o que `pr`, `prn`, `pr-str`,
+`print`, `println` e `str` imprimem. Os dois valem `nil` (sem limite) por
+padrão, exceto `*print-length*` no REPL, que vale 100. Scripts e `-e` não têm
+limite.
+
+| Var              | Efeito                                                         |
+|------------------|----------------------------------------------------------------|
+| `*print-length*` | máximo de elementos por coleção; o resto vira `...`            |
+| `*print-level*`  | profundidade máxima de aninhamento; abaixo dela imprime `#`    |
+
+```
+user=> (set! *print-length* 3)
+user=> (range 10)
+(0 1 2 ...)
+user=> [1 2 3 4 5]
+[1 2 3 ...]
+user=> {:a 1 :b 2 :c 3 :d 4}
+{:a 1, :b 2, :c 3, ...}
+user=> (set! *print-length* nil)
+user=> (set! *print-level* 2)
+user=> [1 [2 [3 [4]]]]
+[1 [2 #]]
+```
+
+Vale para vetores, mapas, sets, listas e seqs. Seqs preguiçosas não são
+consumidas além do limite (no máximo `*print-length*` + 1 elementos), então
+`(map * (range 100000000) (range 100000000))` no REPL responde na hora e
+mostra 100 elementos e `...`.
+
+`(set! *print-length* nil)` desliga o limite. O valor que você muda vale no
+namespace corrente e, no REPL, volta ao normal ao sair.
 
 ## Executar arquivos
 
