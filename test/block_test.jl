@@ -36,6 +36,17 @@ using Lia
         @test ev("((lambda () (block b (return-from b 5) 6)))") == 5
     end
 
+    @testset "nesting and shadowing" begin
+        @test ev("(block a (block b (return-from a 1)) 2)") == 1
+        @test ev("(block a (block a (return-from a 1)) 2)") == 2
+        @test ev("(+ 1 (block b (return-from b 2)))") == 3
+        @test ev("(block b (let ((x 1)) (return-from b x)) 5)") == 1
+        ev("(defun k2 (v) (dolist (x v) (dolist (y v) (when (= y 2) (return y)))))")
+        @test ev("(k2 (vector 1 2 3))") === nothing  # return leaves only the inner loop
+        @test occursin("outside the enclosing lambda", cerr("(block b (defun inner () (return-from b 1)))"))
+        @test cerr("(block b (return-from b 1 2))") !== nothing
+    end
+
     @testset "type stability" begin
         ev("(defun sgn (x) (declare (fixnum x)) (when (> x 0) (return-from sgn 1)) (if (< x 0) -1 0))")
         f = ev("sgn")
