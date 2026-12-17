@@ -172,3 +172,22 @@ using Lia
         @test ev("(apply + 1 2 #(3 4))") == 10
     end
 end
+
+@testset "kwargs na chamada: (f a :k v)" begin
+    ev(s, env=new_env()) = eval_string(s, env)
+    @test ev("(sort #(3 1 2) :rev t)") == [3, 2, 1]
+    @test ev("(sort #(3 1 2) > :rev t)") == [1, 2, 3]
+    @test ev("(sort #(-3 1 2) :by abs)") == [1, 2, -3]
+    @test ev("(Base.sum #(1 2 3) :init 10)") == 16
+    env = new_env()
+    ev("(defun g (&key (a 1) (b 2)) (list a b))", env)
+    @test ev("(g :b 5)", env) == Expr(:list, 1, 5)
+    @test ev("(g :a 0 :b 5)", env) == Expr(:list, 0, 5)
+    @test ev("(g)", env) == Expr(:list, 1, 2)
+    # keyword como valor: no valor do kwarg, ou posicional sem par
+    ev("(defun h (x &key (k 0)) (list x k))", env)
+    @test ev("(h :a)", env) == Expr(:list, :a, 0)
+    @test ev("(h 1 :k :v)", env) == Expr(:list, 1, :v)
+    # funções do core leem as keywords sozinhas
+    @test ev("(reduce + nil :initial-value 7)") == 7
+end

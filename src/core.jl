@@ -229,10 +229,15 @@ function reduce(f, x, kw...)
     has_init ? foldl(f, it; init) : foldl(f, it)
 end
 
-"(sort seq [pred]): cópia ordenada (estável); sem `pred`, usa `<`."
-sort(x) = _like(x, Base.sort(_items(x); alg=Base.Sort.MergeSort))
-sort(x, pred) = _like(x, Base.sort(_items(x); lt=(a, b) -> _truthy(pred(a, b)), alg=Base.Sort.MergeSort))
-stable_sort(x, pred...) = sort(x, pred...)
+"""
+(sort seq [pred] [:rev t] [:by f]): cópia ordenada (estável); sem `pred`, usa `<`.
+`:rev` inverte a ordem e `:by` ordena pela chave `(f x)`.
+"""
+sort(x; rev=false, by=identity) =
+    _like(x, Base.sort(_items(x); by, rev=_truthy(rev), alg=Base.Sort.MergeSort))
+sort(x, pred; rev=false, by=identity) =
+    _like(x, Base.sort(_items(x); by, rev=_truthy(rev), lt=(a, b) -> _truthy(pred(a, b)), alg=Base.Sort.MergeSort))
+stable_sort(x, pred...; kw...) = sort(x, pred...; kw...)
 
 identity(x) = x
 constantly(x) = (args...) -> x
