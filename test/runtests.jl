@@ -17,6 +17,7 @@ using Lia
     include("defstruct_edge_test.jl")
     include("interop_test.jl")
     include("interop_edge_test.jl")
+    include("interop_forms_test.jl")
     include("modules_test.jl")
     include("modules_edge_test.jl")
     include("declaim_test.jl")
