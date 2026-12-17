@@ -13,6 +13,7 @@ using Clojul
     include("broadcast_test.jl")
     include("broadcast_edge_test.jl")
     include("loader_test.jl")
+    include("loader_edge_test.jl")
     include("repl_test.jl")
     include("repl_tty_test.jl")
 end
