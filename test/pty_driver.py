@@ -12,7 +12,7 @@ def drain(secs, until=None):
     global out
     end = time.time() + secs
     while time.time() < end:
-        if until and until in out:
+        if until and until(out):
             return
         if select.select([fd], [], [], 0.1)[0]:
             try:
@@ -23,11 +23,19 @@ def drain(secs, until=None):
                 return
             out += d
 
-drain(60, b"lia> ")           # espera o primeiro prompt
+drain(60, lambda o: b"lia> " in o)           # espera o primeiro prompt
 for k in keys:
     mark = len(out)
     os.write(fd, k.encode())
     drain(0.6)
+    if "\t" in k and k.endswith("\r"):
+        # o primeiro Tab carrega REPLCompletions e compila (dezenas de segundos);
+        # um Ctrl-D enviado antes disso é descartado pelo terminal. Espera a
+        # linha ser aceita (?2004l) e o prompt voltar (?2004h).
+        def _done(o):
+            i = o.find(b"\x1b[?2004l", mark)
+            return i >= 0 and b"\x1b[?2004h" in o[i:]
+        drain(120, _done)
 drain(3)
 code = None
 for _ in range(100):
