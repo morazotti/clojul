@@ -35,7 +35,7 @@ The first run compiles the package and takes a few seconds.
 bin/lia                 # REPL (multi-line input, history in ~/.lia_history, *1 *2 *3 *e)
 bin/lia file.lisp       # runs the file (errors: file:line[:column])
 bin/lia -e '(+ 1 2)'    # evaluates an expression
-bin/lia -i file.lisp # runs it and enters the REPL
+bin/lia -i file.lisp       # runs it and enters the REPL
 ```
 
 Exit with `:quit`, `(exit)` or Ctrl-D. In a terminal the REPL already has line
