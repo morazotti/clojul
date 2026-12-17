@@ -389,7 +389,7 @@ function _kwpairs(f, args)
     for i in 1:2:length(args)
         k = args[i]
         k isa Symbol || throw(ArgumentError("$(f): chave esperada, veio $(repr(k))"))
-        push!(pairs, k => args[i+1])
+        push!(pairs, kebab_to_snake(k) => args[i+1])
     end
     pairs
 end
