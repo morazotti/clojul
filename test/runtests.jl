@@ -21,6 +21,7 @@ using Lia
     include("modules_edge_test.jl")
     include("declaim_test.jl")
     include("declaim_edge_test.jl")
+    include("decl_inference_test.jl")
     include("defmethod_edge_test.jl")
     include("defmethod_test.jl")
     include("defmethod_eql_edge_test.jl")
