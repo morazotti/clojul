@@ -108,6 +108,20 @@ form `(T x y)` are both accepted. `ignore`, `ignorable`, `optimize`, `special`,
 and ignored. A `declare` anywhere else is a `CompileError`, as is a malformed one.
 `(the T form)` takes exactly two arguments.
 
+### declaim: ftype and optimize
+
+`(declaim (ftype (function (fixnum) double-float) f))` types the next `(defun f ...)`:
+required parameters get `::Int` (a `declare` in the body wins) and the body's value is
+asserted to be `Float64` (`TypeError` otherwise). A return type of `*` or `t` adds no
+assertion; `&optional`/`&key` types are ignored. The `ftype` only applies to
+`defun`s that come after it, and extra or missing types relative to the
+parameters are ignored silently. `(declaim (optimize (safety 0)))` turns the
+return assertions and `the` checks off for later forms in the same env
+(`(safety 1)` turns them back on); it does not remove the `::T` on parameters,
+and `(declare (optimize ...))` inside a body has no effect. Other `declaim`
+entries are accepted and ignored. Without declarations the emitted code is
+unchanged.
+
 | CL | Julia |
 |----|-------|
 | `t` | `Any` |
@@ -138,7 +152,39 @@ and uses `Any`.
 
 `declare` types are Julia annotations: `x::T` on a parameter dispatches and
 checks, on a local it converts on assignment. A wrong type at call time is
-Julia's `MethodError`. `declaim` and `ftype` are not supported yet.
+Julia's `MethodError`; a wrong return type under `declaim` `ftype` is a `TypeError`.
+
+### defgeneric and defmethod
+
+`(defmethod area ((s circle)) ...)` becomes the Julia method `area(s::Circle)`;
+dispatch is Julia's multiple dispatch, so several parameters can be specialized:
+`(defmethod f ((x fixnum) (y string) z) ...)` is `f(x::Int, y::String, z)`.
+
+```lisp
+(defmethod area ((s circle)) (* pi (* (:r s) (:r s))))
+(defmethod area ((s square)) (* (:side s) (:side s)))
+(area 3)   ; MethodError: no method matching area(::Int64)
+```
+
+- A specializer is a CL type (`fixnum`, `(vector double-float)`, see Types),
+  `t` for `Any`, `nil` for `Nothing`. A lowercase user name becomes CamelCase
+  (`circle` → `Circle`, `my-shape` → `MyShape`); `Foo` and `Mod:Foo` pass through.
+- Only required parameters are specialized; `&optional`, `&key` and `&rest`
+  follow as usual.
+- A specializer wins over a `declare` on the same parameter. A `declare` on
+  an unspecialized parameter works as in `defun`.
+- A docstring and an empty body are accepted (an empty body returns `nil`).
+- `(defgeneric name (params) [doc])` is optional: it only declares the
+  function (`function name end`). Repeating it, or writing it after the
+  methods, keeps the methods already defined.
+- Calling with no matching method raises Julia's `MethodError`, which names
+  the function and the argument types.
+- Not supported: `(eql x)` specializers and the `:before`/`:after`/`:around`
+  qualifiers raise `CompileError`. `call-next-method` is not implemented:
+  it compiles, then fails with `UndefVarError` when called. `defclass` does
+  not exist.
+- Calling a method by keyword (`(f x :y 5)`) waits on Julia keyword-argument
+  calls from Lisp.
 
 ### defstruct
 
@@ -177,6 +223,56 @@ Accepted places:
 (defun bump () (setf n (+ n 1)))
 (bump) n         ;=> 2
 ```
+
+## Julia interop
+
+Julia values, functions, types and modules are used by name, with no wrapper:
+
+```lisp
+pi                          ;=> π
+(parse Int "42")            ;=> 42     Int is the type, as a value
+(Base.Math:sin 1.0)         ; Mod:name, with a dotted module path
+Base.Math:pi                ; a value in a module
+(map Base:abs #(-1 2))      ; a function as a value
+```
+
+- `Mod:name` and `A.B:name` refer to `name` inside the module. The name is kept
+  as written (it does not go through the kebab-case rule for variables of the
+  environment).
+- Types are values: `Int`, `Float64`, `Mod:Type`. A call such as `(Float64 3)` or
+  `(parse Float64 "1.5")` works as in Julia.
+- `(julia-type spec)` returns the Julia type of a CL [type specifier](#types), as
+  a value. Parametric types go through it, since `{}` is a `Dict`:
+
+```lisp
+(julia-type (vector double-float))             ;=> Vector{Float64}
+(julia-type (simple-array double-float (* *))) ;=> Matrix{Float64}
+(julia-type fixnum)                            ;=> Int
+(isa v (julia-type (vector double-float)))
+```
+
+  It takes exactly one argument; otherwise it is a `CompileError`.
+- A symbol with no definition, plain or `Mod:name`, raises `UndefinedSymbolError`
+  with the name and, when known, the module:
+
+  ```
+  UndefinedSymbolError: símbolo indefinido: nao_definida (em Main)
+  ```
+
+  The name is shown in snake_case, as Julia sees it. Julia's own errors
+  (`BoundsError`, `DomainError`, `MethodError`...) are not changed.
+
+### Loading Julia modules
+
+```lisp
+(import-julia LinearAlgebra :as la)   ; alias: (la:norm v) is LinearAlgebra.norm(v)
+(import-julia LinearAlgebra)          ; (LinearAlgebra:norm v)
+(using LinearAlgebra)                 ; brings the exported names in
+(using LinearAlgebra (normalize))     ; only the listed names
+```
+
+They apply to the current environment/file (there is no `ns`). A missing module
+raises `ModuleLoadError` naming it. Module names are literal (`A.B` allowed).
 
 ## Broadcasting
 
