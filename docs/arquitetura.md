@@ -18,19 +18,11 @@ chamada sozinha pela API Julia (`using Clojul`).
 
 ## Reader
 
-Lê texto Clojure e devolve **formas**: os próprios dados da linguagem
-(`src/data.jl`): `PList`, `PVector`, `PMap`, `PSet`, `Sym`, `Keyword`, além de
-números, strings, chars, `nil` (`nothing`) e booleanos do Julia.
+Lê texto Lisp e devolve **formas**: `Symbol`, `Vector`, `Dict`, `Expr` e valores
+comuns do Julia. Veja [reader.md](reader.md).
 
-```julia
-julia> read_string("(+ 1 [2 3])")
-(+ 1 [2 3])
-```
-
-Os açúcares de leitura viram formas comuns: `'x` → `(quote x)`, `` `x `` →
-`(syntax-quote x)`, `~x` → `(clojure.core/unquote x)`, `#_` descarta a forma
-seguinte. Erros de leitura (`ReaderError`) trazem linha e coluna. Por ser código
-e dado ao mesmo tempo, a saída do reader é também a entrada das macros.
+> A descrição abaixo das demais etapas ainda é a da versão Clojure, em migração
+> para Common Lisp.
 
 ## Analyzer
 
