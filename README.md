@@ -62,7 +62,7 @@ A complete example. Save it as `fatorial.cljl`:
 ```
 
 ```
-$ bin/clojul fatorial.cljll
+$ bin/clojul fatorial.cljl
 3628800
 20
 ```
