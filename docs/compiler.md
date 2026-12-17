@@ -80,7 +80,8 @@ shared variable.
 - `&optional (name default)`; without a default, the value is `nil`.
 - `&rest name` must be the last parameter, and there can be only one.
 - `&key` becomes a Julia keyword argument; see "Keyword arguments in calls" below.
-- `(x::T)` declares a type: `(defun f ((:: x Int)) x)` (or `x::Int` already read by the reader).
+- `x::T` declares a parameter's type: `(defun f (x::Int) x)`. `T` can be any
+  [type specifier](#types).
 - A repeated parameter name or a misplaced `&rest` is a `CompileError`.
 
 ### Keyword arguments in calls
@@ -104,6 +105,147 @@ functions such as `sort` take keywords from Lisp:
   receiving them as positional values; `sort` and `stable-sort` (core) accept `:rev` and `:by`.
 - A `&rest` function is called like any other: `(rr 1 :a 2)` is `rr(1; a=2)` and fails
   with a `MethodError`; pass keywords as data with `'a` (`(rr 1 'a 2)`).
+- Generic functions (`defgeneric`/`defmethod`) take their arguments positionally, so
+  `(g :a 1)` with an `(eql :a)` specializer still dispatches on the symbol.
+
+### Types
+
+Types are written as in Common Lisp and translated to Julia types. They go in
+`x::T`, in `(the T form)` and in `(declare ...)`.
+
+```lisp
+(the fixnum x)                       ; x::Int
+(defun f (x::double-float) (* 2 x))  ; x::Float64
+(defun g (x y)
+  (declare (type double-float x y))  ; same as x::Float64, y::Float64
+  (+ x y))
+(let ((n 0) (v #(1.0 2.0)))
+  (declare (type fixnum n) (type (vector double-float) v))
+  ...)
+```
+
+`declare` goes at the start of the body of `defun`, `lambda`, `let` and `let*`,
+and types the parameters or the variables it names. `(type T x y)` and the short
+form `(T x y)` are both accepted. `ignore`, `ignorable`, `optimize`, `special`,
+`inline`, `notinline`, `ftype`, `dynamic-extent` and `declaration` are accepted
+and ignored. A `declare` anywhere else is a `CompileError`, as is a malformed one.
+`(the T form)` takes exactly two arguments.
+
+### declaim: ftype and optimize
+
+`(declaim (ftype (function (fixnum) double-float) f))` types the next `(defun f ...)`:
+required parameters get `::Int` (a `declare` in the body wins) and the body's value is
+asserted to be `Float64` (`TypeError` otherwise). A return type of `*` or `t` adds no
+assertion; `&optional`/`&key` types are ignored. The `ftype` only applies to
+`defun`s that come after it, and extra or missing types relative to the
+parameters are ignored silently. `(declaim (optimize (safety 0)))` turns the
+return assertions and `the` checks off for later forms in the same env
+(`(safety 1)` turns them back on); it does not remove the `::T` on parameters,
+and `(declare (optimize ...))` inside a body has no effect. Other `declaim`
+entries are accepted and ignored. Without declarations the emitted code is
+unchanged.
+
+| CL | Julia |
+|----|-------|
+| `t` | `Any` |
+| `null` | `Nothing` |
+| `fixnum` | `Int` |
+| `integer`, `bignum` | `Integer`, `BigInt` |
+| `real`, `number`, `rational`, `ratio` | `Real`, `Number`, `Rational`, `Rational` |
+| `float` | `AbstractFloat` |
+| `double-float`, `long-float` | `Float64` |
+| `single-float`, `short-float` | `Float32` |
+| `string`, `character`, `symbol`, `keyword` | `String`, `Char`, `Symbol`, `Symbol` |
+| `boolean`, `function`, `hash-table` | `Bool`, `Function`, `Dict` |
+| `complex`, `unsigned-byte` | `Complex`, `UInt` |
+| `vector`, `array`, `simple-vector` | `Vector`, `Array`, `Vector{Any}` |
+| `(vector double-float)` | `Vector{Float64}` |
+| `(simple-array double-float (*))` | `Vector{Float64}` |
+| `(simple-array double-float (* *))` | `Matrix{Float64}` |
+| `(array T)` or `(array T 3)` | `Array{T}`, `Array{T,3}` |
+| `(complex double-float)` | `Complex{Float64}` |
+| `(or fixnum null)` | `Union{Int,Nothing}` |
+
+In `(array T dims)` and `(simple-array T dims)`, `dims` is a rank or a list of
+sizes (`(* *)` is rank 2); the size values are not checked.
+
+Julia types pass through: `Int`, `Vector`, `Mod:Type`, and `(Vector Float64)` for
+`Vector{Float64}`. An unknown specifier is not an error: Lia prints a warning
+and uses `Any`.
+
+`declare` types are Julia annotations: `x::T` on a parameter dispatches and
+checks, on a local it converts on assignment. A wrong type at call time is
+Julia's `MethodError`; a wrong return type under `declaim` `ftype` is a `TypeError`.
+
+### defgeneric and defmethod
+
+`(defmethod area ((s circle)) ...)` becomes the Julia method `area(s::Circle)`;
+dispatch is Julia's multiple dispatch, so several parameters can be specialized:
+`(defmethod f ((x fixnum) (y string) z) ...)` is `f(x::Int, y::String, z)`.
+
+```lisp
+(defmethod area ((s circle)) (* pi (* (:r s) (:r s))))
+(defmethod area ((s square)) (* (:side s) (:side s)))
+(area 3)   ; MethodError: no method matching area(::Int64)
+```
+
+- A specializer is a CL type (`fixnum`, `(vector double-float)`, see Types),
+  `t` for `Any`, `nil` for `Nothing`. A lowercase user name becomes CamelCase
+  (`circle` → `Circle`, `my-shape` → `MyShape`); `Foo` and `Mod:Foo` pass through.
+- Only required parameters are specialized; `&optional`, `&key` and `&rest`
+  follow as usual.
+- A specializer wins over a `declare` on the same parameter. A `declare` on
+  an unspecialized parameter works as in `defun`.
+- A docstring and an empty body are accepted (an empty body returns `nil`).
+- `(defgeneric name (params) [doc])` is optional: it only declares the
+  function (`function name end`). Repeating it, or writing it after the
+  methods, keeps the methods already defined.
+- Calling with no matching method raises Julia's `MethodError`, which names
+  the function and the argument types.
+- `(eql v)` specializes on a value: `(defmethod f ((x (eql :a))) ...)`,
+  `(eql 1)`, any number of parameters. Julia dispatches on types only, so an
+  `eql` method registers its body in a table and defines a dispatcher
+  `f(x::Symbol)` (the type of `v`) that looks the value up (one `Dict` lookup
+  per call; `1` and `1.0` are different values) and, on a miss, falls back to
+  the general method (the same signature with `t` in place of the `eql`s), or
+  `MethodError` if there is none. Limits: a general method specialized on
+  exactly the dispatcher's type is replaced by the dispatcher: `(x symbol)`
+  next to `(eql :a)`, or `(x fixnum)` next to `(eql 5)` (then `(g 6)` is a
+  `MethodError`, not the `fixnum` method). Put the fallback on `t`.
+  `eql` cannot be combined with `&optional`/`&key`/`&rest` (`CompileError`).
+  Strings in `eql` compare by value.
+
+  ```lisp
+  (defmethod color ((x (eql :red))) "ff0000")
+  (defmethod color ((x (eql 1))) "one")
+  (defmethod color (x) "unknown")
+  (color :red)   ; "ff0000"
+  (color 1)      ; "one"
+  (color 1.0)    ; "unknown"
+  ```
+- Not supported: the `:before`/`:after`/`:around` qualifiers raise
+  `CompileError`. `call-next-method` is not implemented:
+  it compiles, then fails with `UndefVarError` when called. `defclass` does
+  not exist.
+- Calling a method by keyword (`(f x :y 5)`) waits on Julia keyword-argument
+  calls from Lisp.
+
+### defstruct
+
+```lisp
+(defstruct ponto (x 0.0 :type double-float) y)
+(make-ponto :x 1.5 :y 2)   ; keywords; omitted slots take their default (nil)
+(ponto-x p)  (ponto-p p)
+```
+
+It defines a Julia `struct Ponto` (CamelCase of the name) with typed fields
+(slot `:type` goes through the type table), the constructor `make-NAME`, the
+accessors `NAME-SLOT` and the predicate `NAME-p`. The name works as a type:
+`(p::ponto ...)`, `(the ponto x)`. Options: `(:mutable t)` (makes `setf` of the
+accessors legal; a `:read-only t` slot stays constant), `(:conc-name prefix)`.
+`:include` is not supported. A wrong field type is Julia's `MethodError`.
+Julia cannot redefine a struct with a different shape in the same session:
+Lia raises a `CompileError` (restart the REPL); an identical redefinition is fine.
 
 ### setf
 
@@ -114,6 +256,7 @@ Accepted places:
 (setf (aref v 2) 9)                  ; v[2] = 9
 (setf (gethash :a table) 1)         ; table[:a] = 1
 (setf Mod:campo 3)                   ; qualified field
+(setf (ponto-x p) 1.0)               ; struct accessor (mutable only)
 ```
 
 `aref` indices are Julia's, starting at 1. A `setf` inside a `defun`, `let` or
@@ -124,6 +267,56 @@ Accepted places:
 (defun bump () (setf n (+ n 1)))
 (bump) n         ;=> 2
 ```
+
+## Julia interop
+
+Julia values, functions, types and modules are used by name, with no wrapper:
+
+```lisp
+pi                          ;=> π
+(parse Int "42")            ;=> 42     Int is the type, as a value
+(Base.Math:sin 1.0)         ; Mod:name, with a dotted module path
+Base.Math:pi                ; a value in a module
+(map Base:abs #(-1 2))      ; a function as a value
+```
+
+- `Mod:name` and `A.B:name` refer to `name` inside the module. The name is kept
+  as written (it does not go through the kebab-case rule for variables of the
+  environment).
+- Types are values: `Int`, `Float64`, `Mod:Type`. A call such as `(Float64 3)` or
+  `(parse Float64 "1.5")` works as in Julia.
+- `(julia-type spec)` returns the Julia type of a CL [type specifier](#types), as
+  a value. Parametric types go through it, since `{}` is a `Dict`:
+
+```lisp
+(julia-type (vector double-float))             ;=> Vector{Float64}
+(julia-type (simple-array double-float (* *))) ;=> Matrix{Float64}
+(julia-type fixnum)                            ;=> Int
+(isa v (julia-type (vector double-float)))
+```
+
+  It takes exactly one argument; otherwise it is a `CompileError`.
+- A symbol with no definition, plain or `Mod:name`, raises `UndefinedSymbolError`
+  with the name and, when known, the module:
+
+  ```
+  UndefinedSymbolError: símbolo indefinido: nao_definida (em Main)
+  ```
+
+  The name is shown in snake_case, as Julia sees it. Julia's own errors
+  (`BoundsError`, `DomainError`, `MethodError`...) are not changed.
+
+### Loading Julia modules
+
+```lisp
+(import-julia LinearAlgebra :as la)   ; alias: (la:norm v) is LinearAlgebra.norm(v)
+(import-julia LinearAlgebra)          ; (LinearAlgebra:norm v)
+(using LinearAlgebra)                 ; brings the exported names in
+(using LinearAlgebra (normalize))     ; only the listed names
+```
+
+They apply to the current environment/file (there is no `ns`). A missing module
+raises `ModuleLoadError` naming it. Module names are literal (`A.B` allowed).
 
 ## Broadcasting
 

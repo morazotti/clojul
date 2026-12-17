@@ -37,6 +37,33 @@ find_source("lib/util")            # "lib/util.lisp" or nothing
 Read errors show `file:line:column`; compile and runtime errors show
 `file:line`, the line where the form starts (not counting comments before it).
 
+### `(load "file")`: including another `.lisp`
+
+`(load "util")` evaluates another `.lisp` file in the same environment, one
+top-level form at a time, so its functions and macros are available to the forms
+that follow. The extension is optional (`"util"` and `"util.lisp"` are the same),
+and subdirectories work: `(load "lib/util")`. It returns `true`.
+
+```lisp
+;; main.lisp
+(load "util")          ; reads util.lisp from the same directory as main.lisp
+(println (double 21))  ; `double` is defined in util.lisp
+```
+
+- The path is relative to the **file being loaded**, not to the working
+  directory. Without a current file (REPL, `-e`, `load_string`) it is relative
+  to the working directory.
+- The argument must be a string; a missing file is a compile error that names
+  the file and the directory searched.
+- A file that loads itself, directly or through others, is an error showing the
+  chain (`a.lisp -> b.lisp -> a.lisp`). Loading the same file twice without a
+  cycle (for example a shared `util` used by two files) is fine; it runs again.
+- An error inside a loaded file is reported as `file:line: message`, with the
+  position in the loaded file.
+- Inside a `defun`, `(load ...)` runs when the function is **called**, and the
+  path is then relative to the working directory, not to the file that defined
+  the function. Prefer `load` at the top level.
+
 ## REPL
 
 ```

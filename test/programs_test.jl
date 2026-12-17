@@ -27,6 +27,6 @@ end
     @testset "isolamento entre execuções" begin
         run_program(joinpath(dir, "fatorial.lisp"))
         env = Lia.new_env()
-        @test_throws UndefVarError Lia.eval_string("(fat 3)", env)
+        @test_throws Lia.UndefinedSymbolError Lia.eval_string("(fat 3)", env)
     end
 end
