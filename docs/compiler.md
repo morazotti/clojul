@@ -212,6 +212,18 @@ Base.Math:pi                ; a value in a module
   The name is shown in snake_case, as Julia sees it. Julia's own errors
   (`BoundsError`, `DomainError`, `MethodError`...) are not changed.
 
+### Loading Julia modules
+
+```lisp
+(import-julia LinearAlgebra :as la)   ; alias: (la:norm v) is LinearAlgebra.norm(v)
+(import-julia LinearAlgebra)          ; (LinearAlgebra:norm v)
+(using LinearAlgebra)                 ; brings the exported names in
+(using LinearAlgebra (normalize))     ; only the listed names
+```
+
+They apply to the current environment/file (there is no `ns`). A missing module
+raises `ModuleLoadError` naming it. Module names are literal (`A.B` allowed).
+
 ## Broadcasting
 
 `mapv` and `(map 'vector ...)` apply a function element by element, using
