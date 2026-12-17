@@ -41,12 +41,13 @@ struct CEnv
     locals::Set{Symbol}
     ftypes::Dict{Symbol,Any}   # (declaim (ftype ...)): name -> (param types, return)
     opts::Dict{Symbol,Int}     # (declaim (optimize ...)): quality -> value
+    specials::Set{Symbol}      # (declaim (special ...)): dynamically scoped variables
 end
 function new_env(mod::Module=Module())
     import_core!(mod)
-    CEnv(mod, Dict{Symbol,Any}(), Set{Symbol}(), Set{Symbol}(), Dict{Symbol,Any}(), Dict{Symbol,Int}())
+    CEnv(mod, Dict{Symbol,Any}(), Set{Symbol}(), Set{Symbol}(), Dict{Symbol,Any}(), Dict{Symbol,Int}(), Set{Symbol}())
 end
-_bind(env::CEnv, names) = CEnv(env.mod, env.macros, env.globals, union(env.locals, names), env.ftypes, env.opts)
+_bind(env::CEnv, names) = CEnv(env.mod, env.macros, env.globals, union(env.locals, names), env.ftypes, env.opts, env.specials)
 
 # ---- utilities ------------------------------------------------------------
 
@@ -83,6 +84,19 @@ function _mentions(form, names)
     false
 end
 
+# ---- special (dynamic) variables ---------------------------------------------
+# A variable declared with (declaim (special *x*)) is a global constant ScopedValue{Ref{Any}}
+# (same name as the variable): reading is x[][], setf is x[][] = v, and a let that rebinds
+# it becomes with(x => Ref{Any}(v)) do ... end. The Ref makes setf affect only the
+# innermost dynamic binding. Undeclared variables never touch ScopedValue.
+
+_is_special(s::Symbol, env::CEnv) = s in env.specials && !(s in env.locals)
+_special_ref(s::Symbol) = Expr(:ref, s)
+_special_with(s::Symbol, v, body) =
+    Expr(:call, _R(Base.ScopedValues, :with),
+         Expr(:->, Expr(:tuple), Expr(:block, body)),
+         Expr(:call, :(=>), s, Expr(:call, Expr(:curly, _R(Base, :Ref), :Any), v)))
+
 # ---- symbols ---------------------------------------------------------------
 
 # a.b.c (dot in the middle) becomes qualified access a.b.c; `.+` and `..` stay as they are.
@@ -110,7 +124,10 @@ end
 Compiles a read form into a Julia Expr. `defmacro` and the macros
 used during compilation run in `env.mod`.
 """
-compile_form(x::Symbol, env::CEnv) = _sym(x)
+function compile_form(x::Symbol, env::CEnv)
+    r = _sym(x)
+    r isa Symbol && _is_special(r, env) ? Expr(:ref, _special_ref(r)) : r
+end
 compile_form(x::QuoteNode, env::CEnv) = x
 compile_form(x::Union{Number,AbstractString,AbstractChar,Bool,Nothing}, env::CEnv) = x
 compile_form(x::AbstractVector, env::CEnv) = Expr(:vect, (compile_form(e, env) for e in x)...)
@@ -365,31 +382,59 @@ function _let_bindings(bs, who)
     end
 end
 
+# let* with special variables: nested, binding by binding (a special becomes a `with`).
+function _let_star_dynamic(bs, decls, body, env)
+    isempty(bs) && return _body_or_nil(body, env)
+    (n, init) = bs[1]
+    s = kebab_to_snake(n)
+    v = compile_form(init, env)
+    if _is_special(s, env)
+        return _special_with(s, v, _let_star_dynamic(bs[2:end], decls, body, env))
+    end
+    Expr(:let, Expr(:block, Expr(:(=), _typed(s, decls), v)),
+         Expr(:block, _let_star_dynamic(bs[2:end], decls, body, _bind(env, [s]))))
+end
+
 @special "let*" a e begin
     _arity("let*", a, 1, typemax(Int))
     bs = _let_bindings(a[1], "let*")
     decls, body = parse_declarations(a[2:end])
-    env = e
-    assigns = Any[]
-    for (n, init) in bs
-        push!(assigns, Expr(:(=), _typed(kebab_to_snake(n), decls), compile_form(init, env)))
-        env = _bind(env, [kebab_to_snake(n)])
+    if any(b -> _is_special(kebab_to_snake(b[1]), e), bs)
+        _let_star_dynamic(bs, decls, body, e)
+    else
+        env = e
+        assigns = Any[]
+        for (n, init) in bs
+            push!(assigns, Expr(:(=), _typed(kebab_to_snake(n), decls), compile_form(init, env)))
+            env = _bind(env, [kebab_to_snake(n)])
+        end
+        Expr(:let, Expr(:block, assigns...), _body_or_nil(body, env))
     end
-    Expr(:let, Expr(:block, assigns...), _body_or_nil(body, env))
 end
 
 # let is parallel (as in CL): if an init mentions a name bound earlier in the same
-# let, the values go through temporaries.
+# let, the values go through temporaries. Special variables are rebound dynamically
+# (after every init has been evaluated); the other names stay lexical.
 @special "let" a e begin
     _arity("let", a, 1, typemax(Int))
     bs = _let_bindings(a[1], "let")
     decls, body = parse_declarations(a[2:end])
     names = [kebab_to_snake(n) for (n, _) in bs]
     inits = [compile_form(i, e) for (_, i) in bs]
-    benv = _bind(e, names)
+    dyn = [_is_special(n, e) for n in names]
+    benv = _bind(e, names[.!dyn])
     body = _body_or_nil(body, benv)
     clash = any(i -> _mentions(bs[i][2], Set(first.(bs[1:i-1]))), 2:length(bs))
-    if clash
+    if any(dyn)
+        tmps = [_gensym(String(n)) for n in names]
+        for i in reverse(eachindex(names))
+            dyn[i] && (body = _special_with(names[i], tmps[i], body))
+        end
+        lex = [i for i in eachindex(names) if !dyn[i]]
+        inner = isempty(lex) ? body :
+            Expr(:let, Expr(:block, (Expr(:(=), _typed(names[i], decls), tmps[i]) for i in lex)...), Expr(:block, body))
+        Expr(:let, Expr(:block, (Expr(:(=), t, i) for (t, i) in zip(tmps, inits))...), Expr(:block, inner))
+    elseif clash
         tmps = [_gensym(String(n)) for n in names]
         inner = Expr(:let, Expr(:block, (Expr(:(=), _typed(n, decls), t) for (n, t) in zip(names, tmps))...), body)
         Expr(:let, Expr(:block, (Expr(:(=), t, i) for (t, i) in zip(tmps, inits))...), Expr(:block, inner))
@@ -580,7 +625,12 @@ end
                     throw(CompileError("declaim: invalid optimize $(print_str(q))"))
                 e.opts[name] = v
             end
-        end   # other declaims (inline, special, ...) are accepted and ignored
+        elseif h === :special
+            for v in rest
+                v isa Symbol || throw(CompileError("declaim: invalid name in special: $(print_str(v))"))
+                push!(e.specials, kebab_to_snake(v))
+            end
+        end   # other declaims (inline, ...) are accepted and ignored
     end
     nothing
 end
@@ -679,9 +729,18 @@ function _defglobal(a, e, who, always)
     s = kebab_to_snake(n)
     push!(e.globals, s)
     init = length(a) >= 2 ? compile_form(a[2], e) : nothing
+    here = Expr(:macrocall, Symbol("@__MODULE__"), nothing)
+    isdef = Expr(:call, _R(Base, :isdefined), here, QuoteNode(s))
+    if s in e.specials
+        sv = Expr(:curly, _R(Base.ScopedValues, :ScopedValue), Expr(:curly, _R(Base, :Ref), :Any))
+        make = Expr(:const, Expr(:(=), s, Expr(:call, sv, Expr(:call, Expr(:curly, _R(Base, :Ref), :Any), init))))
+        # defparameter on an already-defined special sets its current value
+        always && return Expr(:block, Expr(:if, isdef, Expr(:(=), Expr(:ref, Expr(:ref, s)), init), make), QuoteNode(n))
+        return Expr(:block, Expr(:if, Expr(:call, :!, isdef), make), QuoteNode(n))
+    end
     def = Expr(:global, Expr(:(=), s, init))
     always && return Expr(:block, def, QuoteNode(n))
-    Expr(:block, Expr(:if, Expr(:call, :!, Expr(:call, _R(Base, :isdefined), Expr(:macrocall, Symbol("@__MODULE__"), nothing), QuoteNode(s))), def), QuoteNode(n))
+    Expr(:block, Expr(:if, Expr(:call, :!, isdef), def), QuoteNode(n))
 end
 @special "defvar" a e _defglobal(a, e, "defvar", false)
 @special "defparameter" a e _defglobal(a, e, "defparameter", true)
@@ -691,6 +750,7 @@ function _setf1(place, val, e)
     v = compile_form(val, e)
     if place isa Symbol
         s = kebab_to_snake(place)
+        _is_special(s, e) && return Expr(:(=), Expr(:ref, _special_ref(s)), v)
         asg = Expr(:(=), s, v)
         return s in e.globals && !(s in e.locals) ? Expr(:block, Expr(:global, s), asg) : asg
     elseif _islist(place) && _head(place) isa Symbol

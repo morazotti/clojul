@@ -51,7 +51,8 @@ function _portable(x, mod::Module)
     x === mod && return :(@__MODULE__)
     x isa CEnv && return Expr(:call, _R(@__MODULE__, :CEnv), :(@__MODULE__), Expr(:call, :(Dict{Symbol,Any})),
                               Expr(:call, :(Set{Symbol})), Expr(:call, :(Set{Symbol})),
-                              Expr(:call, :(Dict{Symbol,Any})), Expr(:call, :(Dict{Symbol,Int})))
+                              Expr(:call, :(Dict{Symbol,Any})), Expr(:call, :(Dict{Symbol,Int})),
+                              Expr(:call, :(Set{Symbol})))
     if x isa QuoteNode
         v = x.value
         return v isa Union{Expr,QuoteNode,AbstractVector} ? _reify(v) : x
