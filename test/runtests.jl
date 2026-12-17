@@ -13,6 +13,8 @@ using Lia
     include("compiler_names_test.jl")
     include("types_test.jl")
     include("types_edge_test.jl")
+    include("defstruct_test.jl")
+    include("defstruct_edge_test.jl")
     include("interop_test.jl")
     include("interop_edge_test.jl")
     include("modules_test.jl")
