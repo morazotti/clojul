@@ -79,10 +79,29 @@ shared variable.
 
 - `&optional (name default)`; without a default, the value is `nil`.
 - `&rest name` must be the last parameter, and there can be only one.
-- `&key` becomes a Julia keyword argument: on the Lisp side there is still no
-  way to pass `:b 5`; calling from Julia, `g(b=5)`.
+- `&key` becomes a Julia keyword argument; see "Keyword arguments in calls" below.
 - `(x::T)` declares a type: `(defun f ((:: x Int)) x)` (or `x::Int` already read by the reader).
 - A repeated parameter name or a misplaced `&rest` is a `CompileError`.
+
+### Keyword arguments in calls
+
+`(f a b :k v ...)` compiles to `f(a, b; k=v)`, so `&key` functions and Julia
+functions such as `sort` take keywords from Lisp:
+
+```lisp
+(g :b 5)                 ; g(b=5)
+(sort #(3 1 2) :rev t)   ; => [3, 2, 1]
+```
+
+- The keyword section starts at the first literal keyword among the arguments and
+  must run to the end of the call as `:k value` pairs. Otherwise (odd count, or a
+  non-keyword in key position) the keywords stay ordinary `Symbol` values:
+  `(h :a)` passes the symbol `:a`.
+- To pass a keyword as a positional value, use `'a` (or put it after another
+  positional argument with no pair); as the value of a kwarg it just works:
+  `(h 1 :k :v)` is `h(1; k=:v)`.
+- Core functions that read their own keywords (`reduce`, `make-array`...) keep
+  receiving them as positional values; `sort` (core) accepts `:rev` and `:by`.
 
 ### setf
 

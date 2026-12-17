@@ -149,8 +149,33 @@ function _compile_list(x::Expr, env::CEnv)
     end
     fc = compile_form(f, env)
     fc isa Symbol && (fc = get(OP_ALIASES, fc, fc))
+    _call(fc, args, env, f)
+end
+
+# Funções do core que leem as próprias keywords como argumentos posicionais
+# (reduce, make-array...): ali `:k` continua sendo um valor. `sort` já aceita
+# kwargs do Julia.
+const _CORE_KEYWORD_FNS = (:sort,)
+
+# Chamada `(f a b :k v ...)`: os pares `:k v` no fim viram `f(a, b; k=v)`.
+# O sufixo começa na primeira keyword e só vale se todo o resto são pares
+# keyword/valor; senão as keywords seguem como valores posicionais (`(f x :a)`).
+# Para passar uma keyword como valor de um kwarg, ela fica na posição do valor
+# (`(sort v :by :a)`); como argumento posicional, `'a` ou uma keyword sem par.
+function _call(fc, args, env::CEnv, f)
+    i = findfirst(a -> a isa QuoteNode, args)
+    if i !== nothing && iseven(length(args) - i + 1) &&
+       all(j -> args[j] isa QuoteNode, i:2:length(args)) && !_core_keyword_fn(f, env)
+        kws = [Expr(:kw, kebab_to_snake(args[j].value), compile_form(args[j+1], env))
+               for j in i:2:length(args)]
+        return Expr(:call, fc, Expr(:parameters, kws...),
+                    (compile_form(a, env) for a in args[1:i-1])...)
+    end
     Expr(:call, fc, (compile_form(a, env) for a in args)...)
 end
+
+_core_keyword_fn(f, env) = f isa Symbol && !(kebab_to_snake(f) in env.locals) &&
+    !(kebab_to_snake(f) in _CORE_KEYWORD_FNS) && kebab_to_snake(f) in Prelude.core_names()
 
 function _expand(name::Symbol, args, env::CEnv)
     try
