@@ -408,10 +408,24 @@ function _specializer(s)
     if s isa Symbol && _type_key(s) === nothing && s !== :t && !isuppercase(first(String(s)))
         return Symbol(join(uppercasefirst.(split(String(kebab_to_snake(s)), '_'))))
     end
-    _islist(s) && _head(s) === :eql &&
-        throw(CompileError("defmethod: especializador (eql ...) não suportado"))
     julia_type(s)
 end
+
+# Despacho por valor, (eql v): o Julia só despacha por tipo, então cada método
+# eql registra o corpo numa tabela (função, assinatura) → (valores → corpo) e
+# define um despachante f(x::typeof(v), ...) que consulta a tabela e, sem
+# achar, cai por `invoke` no método geral (o da mesma assinatura com Any no
+# lugar dos eql). O custo é um Dict.get por chamada nos métodos eql.
+const _EQL_TABLE = Dict{Any,Dict{Any,Any}}()
+
+_eql_set!(f, sig, vals, impl) = (get!(Dict{Any,Any}, _EQL_TABLE, (f, sig))[vals] = impl; nothing)
+
+@inline function _eql_lookup(f, sig, vals)
+    t = get(_EQL_TABLE, (f, sig), nothing)
+    t === nothing ? nothing : get(t, vals, nothing)
+end
+
+_is_eql_spec(p) = _islist(p) && length(p.args) == 2 && _islist(p.args[2]) && _head(p.args[2]) === :eql
 
 # (defgeneric area (shape) [docstring]): declara a função genérica; opcional
 @special "defgeneric" a e begin
@@ -435,9 +449,17 @@ end
     spec = Dict{Symbol,Any}()
     plain = Any[]
     req = true
+    eqls = Tuple{Int,Any}[]   # (posição, valor) dos especializadores eql
     for p in ll.args
         p isa Symbol && startswith(String(p), "&") && (req = false)
-        if req && _islist(p) && _head(p) !== :(::)
+        if req && _is_eql_spec(p)
+            ev = p.args[2]
+            length(ev.args) == 2 ||
+                throw(CompileError("defmethod: (eql v) espera um valor, veio $(print_str(ev))"))
+            p.args[1] isa Symbol || throw(CompileError("defmethod: parâmetro especializado inválido $(print_str(p))"))
+            push!(eqls, (length(plain) + 1, Core.eval(e.mod, compile_form(ev.args[2], e))))
+            push!(plain, p.args[1])
+        elseif req && _islist(p) && _head(p) !== :(::)
             length(p.args) == 2 && p.args[1] isa Symbol ||
                 throw(CompileError("defmethod: parâmetro especializado inválido $(print_str(p))"))
             spec[kebab_to_snake(p.args[1])] = _specializer(p.args[2])
@@ -450,7 +472,33 @@ end
     decls = merge(decls, spec)   # o especializador vence o declare
     params, names = _lambda_list(Expr(:list, plain...), e, decls)
     push!(e.globals, kebab_to_snake(name))
-    Expr(:function, Expr(:call, kebab_to_snake(name), params...), _body_or_nil(body, _bind(e, names)))
+    fname = kebab_to_snake(name)
+    isempty(eqls) &&
+        return Expr(:function, Expr(:call, fname, params...), _body_or_nil(body, _bind(e, names)))
+    any(p -> p isa Symbol && startswith(String(p), "&"), ll.args) &&
+        throw(CompileError("defmethod: (eql v) não combina com &optional/&key/&rest"))
+    impl = Expr(:function, Expr(:tuple, params...), _body_or_nil(body, _bind(e, names)))
+    # params[i] é `x` ou `x::T`; o despachante usa nomes novos e o mesmo tipo
+    ptype(q) = q isa Expr && q.head === :(::) ? q.args[end] : :Any
+    pos = Dict(eqls)
+    args = [gensym("a") for _ in params]
+    dparams = [haskey(pos, i) ? Expr(:(::), args[i], typeof(pos[i])) : Expr(:(::), args[i], ptype(params[i]))
+               for i in eachindex(params)]
+    general = Expr(:curly, _R(Base, :Tuple), (haskey(pos, i) ? :Any : ptype(params[i]) for i in eachindex(params))...)
+    key = Expr(:tuple, (QuoteNode(v) for (_, v) in eqls)...)
+    vals = Expr(:tuple, (args[i] for (i, _) in eqls)...)
+    sigkey = Expr(:tuple, (haskey(pos, i) ? typeof(pos[i]) : ptype(params[i]) for i in eachindex(params))...)
+    f = gensym("f")
+    Expr(:block,
+        Expr(:function, fname),
+        Expr(:call, _R(@__MODULE__, :_eql_set!), fname, sigkey, key, impl),
+        Expr(:function, Expr(:call, fname, dparams...),
+            Expr(:block,
+                Expr(:(=), f, Expr(:call, _R(@__MODULE__, :_eql_lookup), fname, sigkey, vals)),
+                Expr(:if, Expr(:call, :(===), f, :nothing),
+                    Expr(:call, _R(Base, :invoke), fname, general, args...),
+                    Expr(:call, f, args...)))),
+        QuoteNode(name))
 end
 
 # tipos do ftype nos parâmetros obrigatórios, em ordem (param => tipo)
