@@ -5,6 +5,21 @@
 Gera um módulo `.jl` por arquivo `.lisp` (a unidade é o arquivo; não há `ns`).
 Sem `-o`, a saída fica ao lado da fonte (`main.jl`).
 
+Para cada `.jl` gravado, imprime `compilado CAMINHO`; se nada precisou mudar,
+`em dia CAMINHO`. O código de saída é 0 em sucesso, 1 em erro de compilação e
+2 em argumentos inválidos (`-o` sem arquivo, argumento extra ou desconhecido).
+
+## Usar o resultado
+
+```julia
+module App
+    include("build/main.jl")   # faz o mesmo que `lia src/main.lisp`
+end
+```
+
+O `.jl` produz o mesmo resultado que `lia src/main.lisp`, mas sem reler nem
+recompilar o `.lisp`.
+
 - Cada forma de topo é compilada em ordem e também avaliada num ambiente de
   trabalho, pois as formas seguintes dependem de `defmacro`/`defun`.
 - A saída só tem Expr já emitidos: nada de reader nem compilador em tempo de
