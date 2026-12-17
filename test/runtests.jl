@@ -11,4 +11,5 @@ using Clojul
     include("compiler_test.jl")
     include("compiler_edge_test.jl")
     include("core_test.jl")
+    include("core_edge_test.jl")
 end
