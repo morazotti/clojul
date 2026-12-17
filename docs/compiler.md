@@ -4,15 +4,13 @@ O compilador converte uma forma lida pelo [reader](reader.md) num `Expr` do Juli
 direto, sem árvore intermediária. A linguagem é Lisp-1 (funções e variáveis
 no mesmo espaço de nomes, sem `funcall`) com escopo léxico, o do Julia.
 
-> Estado: na migração para Common Lisp só o reader, o modelo de dados e o
-> compilador estão ativos. Não há ainda biblioteca de funções (`list`, `mapcar`...),
-> loader nem REPL: os exemplos abaixo usam funções do Julia
-> (`tuple`, `push!`, `+`...). Fora do escopo: escopo dinâmico, restarts, `values`.
+> Fora do escopo: escopo dinâmico, restarts e `values`. Funções como `list`,
+> `mapcar` e `reduce` vêm do [core](core.md).
 
 ```julia
 using Lia
 
-env = new_env()                          # módulo novo, sem macros nem globais
+env = new_env()                          # módulo novo, com o core importado
 eval_string("(defun dobro (x) (* 2 x)) (dobro 21)", env)   # => 42
 eval_form(read_string("(+ 1 2)"), env)   # avalia uma forma
 compile_form(read_string("(+ 1 2)"), env)  # só o Expr: :(1 + 2)

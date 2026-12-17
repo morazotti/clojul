@@ -101,7 +101,4 @@ REPL que abre em seguida.
 ## Limitações
 
 - Erros de compilação e de execução não têm coluna, só a linha de início da forma.
-- Os erros do REPL saem em stdout; no REPL o `*print-length*` não existe mais
-  (a impressão de coleções grandes volta com o core).
-- O nome do executável e do histórico seguem `lia` até a renomeação do pacote
-  (issue .10).
+- Os erros do REPL saem em stdout.

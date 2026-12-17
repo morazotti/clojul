@@ -2,99 +2,82 @@
 
 Macros são funções chamadas em tempo de compilação. Elas recebem as formas
 **não avaliadas** e devolvem a forma que será compilada no lugar da chamada.
+Como em Common Lisp, **não são higiênicas**: o compilador não renomeia nada.
 
 ## defmacro
 
-```clojure
-(defmacro unless [c a b] (list 'if c b a))
+```lisp
+(defmacro unless2 (c a b) `(if ,c ,b ,a))
 
-(unless false 1 2)   ;=> 1
-(unless true 1 2)    ;=> 2
+(unless2 false 1 2)   ;=> 1
+(unless2 true 1 2)    ;=> 2
 ```
 
-Forma: `(defmacro nome [doc] [params] corpo...)`, também com várias aridades e
-com `& resto`. O nome deve ser um símbolo simples.
+Forma: `(defmacro nome (params) [doc] corpo...)`. A lista de parâmetros aceita
+`&optional` e `&rest`:
+
+```lisp
+(defmacro my-unless (c &rest body) `(if ,c nil (progn ,@body)))
+```
 
 - Os argumentos chegam como dados (listas, símbolos, números...), sem avaliar.
-- Uma macro pode usar outra macro, e pode ser usada dentro de `fn` e `let`.
-- Um local com o mesmo nome sombreia a macro:
-  `(let [unless (fn [a b c] :local)] (unless 1 2 3))` chama o local.
-- Macros são **por namespace**: uma macro definida em `user` não existe depois
-  de `(in-ns 'other)`.
+- Uma macro pode usar outra macro, e pode ser usada dentro de `lambda` e `let`.
+- Um local com o mesmo nome sombreia a macro.
+- O corpo da macro roda na hora da definição; erros dentro dele só aparecem ao
+  expandir.
+- Chamar a macro com número errado de argumentos é `CompileError`.
+- Uma macro precisa estar **avaliada antes** da forma que a usa. O loader e o
+  REPL avaliam uma forma de topo por vez, então no mesmo arquivo isso já vale.
 
-## macroexpand-1 e macroexpand
+## Quasiquote
 
-```clojure
-(defmacro unless2 [c a b] (list 'unless c a b))
-
-(macroexpand-1 '(unless2 a b c))  ;=> (unless a b c)
-(macroexpand   '(unless2 a b c))  ;=> (if a c b)
-(macroexpand '(foo 1))            ;=> (foo 1)   ; não é macro: volta igual
-```
-
-`macroexpand-1` expande uma vez; `macroexpand` repete até a cabeça da forma
-deixar de ser macro. Formas que não são chamadas de macro voltam como estão.
-Dos dois lados da API Julia, `Lia.macroexpand_1(form, env)` e
-`Lia.macroexpand(form, env)` fazem o mesmo.
-
-## syntax-quote (`` ` ``)
-
-O syntax-quote monta formas como um modelo. Dentro dele:
+O quasiquote (`` ` ``) monta formas como um modelo. Dentro dele:
 
 | Sintaxe | Efeito |
 |---------|--------|
-| `~x`    | insere o valor de `x` |
-| `~@xs`  | insere os elementos de `xs` (splicing) |
-| `x#`    | símbolo gerado, único por syntax-quote |
+| `,x`    | insere o valor de `x` |
+| `,@xs`  | insere os elementos de `xs` (splicing); `nil` não insere nada |
 
-```clojure
-(defmacro my-do [& body] `(do ~@body))
+```lisp
+(defmacro my-do (&rest body) `(progn ,@body))
 (my-do 1 2 3)                   ;=> 3
-
-`[1 ~(+ 1 1) ~@(list 3 4)]      ;=> [1 2 3 4]
-`{:a ~(+ 1 1)}                  ;=> {:a 2}
-`#{~(+ 1 1)}                    ;=> #{2}
 ```
 
-`~` e `~@` funcionam em listas, vetores, sets e mapas. `~@` só vale dentro de
-uma sequência (`` `~@(list 1) `` é erro).
+Quasiquotes aninhados são aceitos. A vírgula **não** é espaço em branco.
 
-### Qualificação de nomes
+## gensym: macros sem captura
 
-Símbolos são qualificados com o namespace corrente, e o símbolo qualificado
-resolve para a var global:
+Como a expansão não é higiênica, uma variável temporária da macro pode capturar
+uma variável do usuário. `(gensym)` e `(gensym "prefixo")` geram um símbolo
+único para evitar isso:
 
-```clojure
-(def helper 1)
-(defmacro refh [] `(helper))
-(macroexpand-1 '(refh))         ;=> (user/helper)
+```lisp
+(defmacro swap (a b)
+  (let ((tmp (gensym "tmp")))
+    `(let ((,tmp ,a)) (setf ,a ,b) (setf ,b ,tmp))))
+
+(let ((x 1) (y 2))
+  (swap x y)            ; sem gensym, um usuário com uma variável `tmp` quebraria
+  (tuple x y))          ;=> (2, 1)
 ```
 
-Formas especiais (`if`, `let`, `do`...) e `&` ficam como estão. Um símbolo que
-não existe é qualificado com o namespace corrente do mesmo jeito.
+## Expandir uma macro
 
-### Gensym: macros sem captura
+Não há `macroexpand` do lado Lisp. Pela API Julia:
 
-`x#` vira um símbolo único (`x__N__auto__`); todas as ocorrências de `x#` no
-mesmo syntax-quote são o mesmo símbolo.
-
-```clojure
-(defmacro with-tmp [e] `(let [t# 10] (+ t# ~e)))
-(let [t 1] (with-tmp t))        ;=> 11   ; o t do usuário não é capturado
+```julia
+using Lia
+env = new_env()
+eval_string("(defmacro unless2 (c a b) `(if ,c ,b ,a))", env)
+macroexpand_form(read_string("(unless2 a b c)"), env)   # a forma (if a c b)
 ```
 
-`(gensym)` e `(gensym "prefixo")` geram símbolos únicos direto, para uso
-manual.
+`macroexpand_form(forma, env)` expande a macro de topo da forma até a cabeça
+deixar de ser uma macro. `compile_form` mostra o `Expr` final.
 
 ## Limitações
 
-- Macros são por namespace; não são resolvidas por símbolo qualificado
-  (`ns/macro`).
-- Syntax-quote aninhado não é expandido.
-- `&form` e `&env` não existem.
-- `~@` aceita um valor que não é sequência (ex.: `` `(1 ~@5) ``) em vez de
-  dar erro, como o Clojure daria.
-- `~x` fora de syntax-quote dá erro de `clojure.core/unquote`.
-- `(macroexpand-1)` sem argumentos, ou de uma macro chamada com aridade
-  errada, vaza um `MethodError` do Julia em vez de `AnalyzerError`.
-- `compile_string` com `defmacro` executa o corpo da macro na compilação.
+- `,@` aceita um valor que não é lista (`,@5` vira o elemento `5`) em vez de
+  dar erro.
+- As macros são por ambiente (`new_env`); não há namespaces nem símbolos
+  qualificados de macro.
