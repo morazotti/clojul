@@ -7,4 +7,5 @@ using Clojul
 @testset "Clojul" begin
     @test Clojul isa Module
     include("reader_test.jl")
+    include("reader_edge_test.jl")
 end
