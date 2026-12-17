@@ -327,7 +327,16 @@ princ(x) = (print(x isa Union{AbstractString,Char} ? x : _print_str(x)); x)
 "(prin1 x): reader-readable form. Returns x."
 prin1(x) = (print(_print_str(x)); x)
 terpri() = (println(); nothing)
-write_line(s) = (println(s); s)
+"(write-line s [stream]): s followed by a newline, on stdout or `stream`. Returns s."
+write_line(s, io::IO=stdout) = (println(io, s); s)
+"(read-line [stream]): next line without the newline; nil at the end of the stream."
+read_line(io::IO=stdin) = eof(io) ? nothing : readline(io)
+"(read-file path): the contents of the file as a String."
+read_file(path) = read(string(path), String)
+"(write-file path text): writes text to the file (replacing it). Returns text."
+write_file(path, text) = (write(string(path), text); text)
+"(read-lines path): the lines of the file, as a Vector{String}."
+read_lines(path) = readlines(string(path))
 pr_str(x) = _print_str(x)
 
 """
