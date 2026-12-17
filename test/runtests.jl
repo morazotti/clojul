@@ -23,6 +23,8 @@ using Lia
     include("defmethod_test.jl")
     include("core_test.jl")
     include("core_edge_test.jl")
+    include("narrow_test.jl")
+    include("narrow_edge_test.jl")
     include("broadcast_test.jl")
     include("broadcast_edge_test.jl")
     include("programs_test.jl")
