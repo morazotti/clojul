@@ -147,7 +147,9 @@ end
             """)
         main = joinpath(pkg, "src", "lisp", "main.lisp")
         write(main, "(defun dobro (x) (* 2 x))\n")
-        pkgenv = Dict(collect(ENV)..., "JULIA_DEPOT_PATH" => depot * ":" * join(DEPOT_PATH, ":"))
+        # Pkg.test exporta JULIA_LOAD_PATH/JULIA_PROJECT do ambiente de teste; o filho não pode herdá-los
+        base = Dict(k => v for (k, v) in ENV if k ∉ ("JULIA_LOAD_PATH", "JULIA_PROJECT"))
+        pkgenv = Dict(base..., "JULIA_DEPOT_PATH" => depot * ":" * join(DEPOT_PATH, ":"))
         run_jl(code) = read(pipeline(setenv(`$julia --startup-file=no --project=$pkg -e $code`, pkgenv); stderr=devnull), String)
         setup = "using Pkg; Pkg.develop(path=$(repr(lia))); Pkg.instantiate()"
         read(pipeline(setenv(`$julia --startup-file=no --project=$pkg -e $setup`, pkgenv); stderr=devnull), String)
