@@ -197,6 +197,7 @@ as in Common Lisp. See [docs/macros.md](docs/macros.md).
 - [docs/compiler.md](docs/compiler.md): forms, `defun`, `let`, `setf`, broadcasting, macros.
 - [docs/core.md](docs/core.md): scientific core functions (Vector/Matrix).
 - [docs/macros.md](docs/macros.md): `defmacro`, quasiquote and `gensym`.
+- [docs/julia-interop.md](docs/julia-interop.md): calling Julia: `Mod:name`, `import-julia`, keywords, conversions.
 - [docs/repl.md](docs/repl.md): loader, REPL and command line.
 - [docs/aot.md](docs/aot.md): `lia compile`, ahead-of-time `.jl` modules from `.lisp`.
 
