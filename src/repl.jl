@@ -73,17 +73,18 @@ function _repl_eval(text::AbstractString, out::IO, err::IO, env::CEnv)
     end
 end
 
-const HISTORY_FILE = joinpath(homedir(), ".lia_history")
+# função, não const: homedir() em tempo de pré-compilação ficaria gravado no pacote
+history_file() = joinpath(homedir(), ".lia_history")
 const HISTORY_SEP = "\n\x01\n"
 
-_load_history() = isfile(HISTORY_FILE) ? filter(!isempty, split(read(HISTORY_FILE, String), HISTORY_SEP)) : String[]
+_load_history() = isfile(history_file()) ? filter(!isempty, split(read(history_file(), String), HISTORY_SEP)) : String[]
 
 function _save_history(hist)
     try
-        write(HISTORY_FILE, join(Base.last(hist, 500), HISTORY_SEP))
+        write(history_file(), join(Base.last(hist, 500), HISTORY_SEP))
     catch e
         e isa InterruptException && rethrow()
-        @warn "não foi possível gravar o histórico" HISTORY_FILE exception=e
+        @warn "não foi possível gravar o histórico" HISTORY_FILE=history_file() exception=e
     end
 end
 

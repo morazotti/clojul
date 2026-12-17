@@ -5,7 +5,7 @@ import json, os, pty, select, sys, time
 home, binary, keys = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
 pid, fd = pty.fork()
 if pid == 0:
-    os.execvpe(binary, [binary], dict(os.environ, HOME=home, TERM="xterm"))
+    os.execvpe(binary, [binary], dict(os.environ, HOME=home, TERM="xterm", JULIA_DEPOT_PATH=os.environ.get("JULIA_DEPOT_PATH") or os.path.expanduser("~/.julia")))
 out = b""
 
 def drain(secs, until=None):
