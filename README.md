@@ -1,138 +1,209 @@
-# clojul
+# Lia
+![a](assets/logo.webp)
+Um dialeto de **Common Lisp pragmático** sobre o motor de Julia, pensado para
+programação científica. A Lia é um **compilador de Lisp para código Julia**: lê o
+texto Lisp, converte em expressões Julia e deixa o Julia compilá-las e executá-las.
+Não há estruturas de dados próprias: vetores, matrizes e dicionários são os do
+Julia, então o código roda na velocidade do Julia e usa as bibliotecas dele.
 
-Clojure on top of the Julia engine, the same way Clojure runs on the JVM and
-ClojureScript runs on JS. clojul is a **Clojure-to-Julia compiler**: it reads
-Clojure text, converts it into Julia expressions and lets Julia compile and run
-them.
+> Estado: v1 em desenvolvimento. O que fica de fora está em [O que não existe na
+> v1](#o-que-não-existe-na-v1).
 
-> Status: MVP. It covers the core of the language (see [MVP scope](#mvp-scope));
-> what is left out is listed right below it.
+## Instalação
 
-## File extensions
-
-- `.cljl`: Clojure on Julia (its own extension; it does not clash with clj-kondo, CIDER, clojure-lsp).
-- `.cljc`: shared code; use `#?(:cljl ... :default ...)` for branches of its own.
-- `.clj`: still accepted, with a warning on the CLI.
-
-Namespace lookup by name: `.cljl`, then `.cljc`, then `.clj` (`Clojul.find_source`).
-
-## Installation
-
-Requirements: [Julia](https://julialang.org/downloads/) (tested with 1.13).
-There are no other dependencies, and no JVM.
+Requisitos: [Julia](https://julialang.org/downloads/) (testado com a 1.13).
+Não há outras dependências.
 
 ```
-git clone <this repository> clojul
-cd clojul
-julia --project -e 'using Pkg; Pkg.test()'    # optional: runs the test suite
+git clone git@github.com:morazotti/lia.jl.git lia
+cd lia
+julia --project -e 'using Pkg; Pkg.test()'    # opcional: roda a suíte de testes
 ```
 
-To use `clojul` from any folder, put `bin/` on your `PATH` (or symlink
-`bin/clojul`):
+Para usar `lia` de qualquer pasta, ponha `bin/` no `PATH` (ou faça um link
+simbólico de `bin/lia`):
 
 ```
 export PATH="$PWD/bin:$PATH"
 ```
 
-The first run compiles the package and takes a few seconds.
+A primeira execução compila o pacote e demora alguns segundos.
 
-## Usage
-
-```
-bin/clojul                 # REPL (multi-line input, history in ~/.clojul_history, *1 *2 *3 *e)
-bin/clojul arquivo.cljl     # runs the file (errors: arquivo:linha[:coluna])
-bin/clojul -e '(+ 1 2)'    # evaluates an expression
-bin/clojul -i arquivo.cljl  # runs the file and enters the REPL
-```
-
-Exit with `:quit`, `(exit)` or Ctrl-D. For line editing with the arrow keys,
-use `rlwrap bin/clojul`. Details in [docs/repl.md](docs/repl.md).
-
-A complete example. Save it as `fatorial.cljl`:
-
-```clojure
-(defn fatorial [n]
-  (loop [i n acc 1]
-    (if (< i 2)
-      acc
-      (recur (dec i) (* acc i)))))
-
-(println (fatorial 10))
-(println (->> (range 10) (filter even?) (reduce +)))
-```
+## Uso
 
 ```
-$ bin/clojul fatorial.cljl
-3628800
-20
+bin/lia                 # REPL (entrada multi-linha, histórico em ~/.lia_history, *1 *2 *3 *e)
+bin/lia arquivo.lisp    # executa o arquivo (erros: arquivo:linha[:coluna])
+bin/lia -e '(+ 1 2)'    # avalia uma expressão
+bin/lia -i arquivo.lisp # executa e entra no REPL
 ```
 
-In the REPL:
+Sai com `:quit`, `(exit)` ou Ctrl-D. Em terminal o REPL já traz edição de
+linha (setas, histórico, Ctrl-A/E/R), sem `rlwrap`, e `\alpha<TAB>` vira `α`.
+Detalhes em [docs/repl.md](docs/repl.md).
+
+Um exemplo. Salve como `ciencia.lisp`:
+
+```lisp
+(defvar *x* #(1.0 2.0 3.0 4.0))
+(defparameter *y* (mapv * 2 *x*))        ; broadcasting: 2 .* x
+(format t "~a~%" (dot *x* *y*))          ; 60.0
+(format t "~a~%" (mean *y*))             ; 5.0
+
+(defun normaliza (v) (mapv / v (norm v)))
+(format t "~a~%" (normaliza #(3.0 4.0))) ; #(0.6 0.8)
+
+(let ((m #2A((1.0 2.0) (3.0 4.0))))
+  (setf (aref m 1 1) 10.0)               ; índices do Julia, a partir de 1
+  (format t "~a~%" (det m)))
+```
+
+Há mais programas em `test/programs/`, cada um com a saída esperada.
+
+No REPL:
 
 ```
-user=> (defn dobro [x] (* 2 x))
+lia> (defun dobro (x) (* 2 x))
 dobro
-user=> (dobro 21)
+lia> (dobro 21)
 42
-user=> (mapv dobro [1 2 3])
-[2 4 6]
+lia> (mapv dobro #(1 2 3))
+#(2 4 6)
 ```
 
-### Using it as a Julia library
+### Usando como biblioteca Julia
 
 ```julia
-using Clojul
-eval_string("(+ 1 2)")              # => 3
-read_string("(+ 1 2)")              # => the form (+ 1 2), as data
-compile_string("(+ 1 2)")           # => the generated Julia code (a vector of Expr)
+using Lia
+env = new_env()
+eval_string("(+ 1 2)", env)         # => 3
+read_string("(+ 1 2)")              # => a forma (+ 1 2), como dado
+compile_form(read_string("(+ 1 2)"), env)   # => o Expr gerado: :(1 + 2)
+load_file("programa.lisp", env)     # roda um arquivo, uma forma de topo por vez
 ```
 
-`eval_string` and `compile_string` work in the current namespace (`user`).
+## O dialeto
 
-## MVP scope
+### Lisp-1, com as variáveis do Julia
 
-In:
+A Lia é **Lisp-1**: funções e variáveis vivem no mesmo espaço de nomes, como em
+Scheme e em Julia. Não há `funcall` nem `(function f)`: uma função é um valor
+comum e se passa e se chama pelo nome.
 
-- **Reader** for Clojure/EDN: lists, vectors, maps, sets, keywords, symbols,
-  numbers, strings, chars, `'`, `` ` ``, `~`, `~@`, `#_`, metadata.
-- Persistent **data structures** (copy on write): list, vector, map, set,
-  keyword, symbol.
-- **Special forms**: `def`, `fn` (multiple arities and `& rest`), `let`, `if`,
-  `do`, `quote`, `loop`/`recur`.
-- **Macros**: `defmacro`, `macroexpand(-1)`, syntax-quote with `gensym`
-  (see [docs/macros.md](docs/macros.md)).
-- **Minimal clojure.core**: `defn`, `when`, `cond`, `->`, `->>`, `and`, `or`,
-  `map`, `filter`, `reduce`, `into`, `range`, `take`, `group-by`, `assoc-in`,
-  `update`... The native part is in Julia; the rest is written in Clojure
-  (`src/core.cljl`) and compiled by clojul itself.
-- Simple **namespaces**: `ns`, `in-ns`, one Julia module per namespace.
-- **REPL** and command line.
+```lisp
+(defun aplica (f x) (f x))
+(aplica sin 0.0)          ; sem funcall, sem #'
+```
 
-Out of the MVP (today these give an unresolved-symbol or compilation error):
+O motivo: o Julia é Lisp-1, e cada nome Lisp vira diretamente uma variável
+Julia, com o escopo léxico do `let` do Julia. Um Lisp-2 exigiria uma segunda
+tabela de nomes sem correspondência no código gerado. Por compatibilidade com
+fontes de Common Lisp, `#'f` é aceito e lido como `f`.
 
-- Java/Julia interop (`.method`, `Class/member`);
-- protocols and multimethods (`defprotocol`, `defmulti`, `defrecord`);
-- STM and mutable state (`atom`, `ref`, `agent`);
-- `try`/`catch`/`throw`;
-- destructuring in `let`/`fn` (`[a b]`, `{:keys [...]}`);
-- full namespaces (`require`, `:refer`, `:as`, qualified symbols from other
-  namespaces);
-- full lazy sequences: `map`/`filter` return lazy objects that are **not
-  memoized** (iterating twice reruns the function).
+### kebab-case vira snake_case
 
-## Documentation
+O Lisp escreve nomes em **kebab-case**; ao gerar o código Julia, o `-` entre
+caracteres alfanuméricos vira `_`. Assim `meu-nome` é a variável Julia
+`meu_nome`, e `remove-if` é a função `remove_if`.
 
-- [docs/arquitetura.md](docs/arquitetura.md): the reader → analyzer → emitter path.
-- [docs/repl.md](docs/repl.md): REPL and command line.
-- [docs/macros.md](docs/macros.md): `defmacro`, `macroexpand` and syntax-quote.
+**Escreva em kebab-case e evite `snake_case` no Lisp.** `meu_nome` e `meu-nome`
+dão a mesma variável Julia e colidem; só o kebab-case é o estilo do dialeto.
 
-## Repository layout
+### Reader
 
-| Path | Contents |
-|------|----------|
-| `src/` | the compiler and the runtime (see the architecture) |
-| `src/core.cljl` | `clojure.core` written in Clojure |
-| `bin/clojul` | the executable |
-| `test/` | tests (`Pkg.test()`) |
-| `bench/` | benchmarks |
-| `docs/` | documentation |
+O reader é case-sensitive e aceita Unicode (`α`, `x₁`), `!` e operadores com
+ponto (`.+`) em símbolos.
+
+| Texto | Resultado |
+|-------|-----------|
+| `:alpha` | o `Symbol` `:alpha` |
+| `Plot:plot` | `Plot.plot` (acesso qualificado a módulo) |
+| `x::T` | anotação de tipo |
+| `@time`, `@inbounds` | macros do Julia, sem interpretar |
+| `#(1 2 3)` | `Vector` |
+| `#2A((1 2) (3 4))` | `Matrix` |
+| `{:k 1}` | `Dict` |
+| `#c(1 2)` | `Complex` |
+| `#xFF` `#b101` `#o17` | inteiros em base 16, 2 e 8 |
+| `#\a` | `Char` |
+| `#'f` | `f` |
+| `#\| ... \|#` | comentário de bloco |
+
+Não há `[ ]`: vetores são `#( )`. Os dispatch `#` e as macros de leitura do
+Clojure (`#{}`, `#_`, `#?`, `#()` como função anônima, `^`, `@`, `~`, `~@`) não
+existem. Detalhes em [docs/reader.md](docs/reader.md).
+
+### Formas
+
+`defun`, `defmacro`, `defvar`, `defparameter`, `let`, `let*`, `lambda`, `if`,
+`cond`, `when`, `unless`, `and`, `or`, `progn`, `dotimes`, `dolist`, `apply`,
+`->` e `->>`. Só `nil` e `false` são falsos (o `0` é verdadeiro). A lista de
+parâmetros aceita `&optional`, `&rest` e `&key`.
+
+**`setf` pragmático**: atribui a variáveis, a índices de array e a entradas de
+dicionário, e vira `=` ou `setindex!` do Julia.
+
+```lisp
+(setf x 10)
+(setf (aref v 2) 9)
+(setf (gethash :a tabela) 1)
+```
+
+`(make-hash-table)` e `gethash` são o `Dict` e o `get` do Julia, e `(:k mapa
+[padrão])` busca uma chave. Veja [docs/compiler.md](docs/compiler.md).
+
+### Broadcasting
+
+`mapv` (ou `map` com `'vector`) aplica uma função elemento a elemento com a
+sintaxe de ponto do Julia, com fusão de laços e semântica do Julia (inclusive o
+`DimensionMismatch` para tamanhos incompatíveis):
+
+```lisp
+(mapv + #(1 2 3) #(10 20 30))     ; (+).(a, b)  => #(11 22 33)
+(mapv sin x)                      ; sin.(x)
+(mapv * m 2)                      ; funciona com matrizes; o escalar se estende
+```
+
+### Core científico
+
+Funções de Common Lisp sobre `Vector`, `Matrix` e `Dict` nativos: `mapcar`,
+`reduce`, `remove-if`, `sort`, `subseq`, `iota`, `linspace`, `make-array`,
+`format`, e álgebra linear e estatística (`dot`, `det`, `inv`, `eigen`, `mean`,
+`std`...). Não há `cons` nem sequências preguiçosas: uma função de sequência
+devolve um vetor novo, calculado na hora. As funções do Julia (`sum`, `zeros`,
+`rand`...) continuam valendo. Veja [docs/core.md](docs/core.md).
+
+### Macros
+
+`defmacro` com quasiquote (`` ` ``, `,`, `,@`) e `gensym`, **não higiênicas**,
+como em Common Lisp. Veja [docs/macros.md](docs/macros.md).
+
+## O que não existe na v1
+
+- escopo dinâmico real (`defvar` cria um global comum, não uma variável especial);
+- condition system e restarts (`handler-case`, `restart-case`...);
+- `values` e múltiplos valores de retorno;
+- `define-setf-expander` e `setf` estendido pelo usuário;
+- reader macros do usuário;
+- os dispatch `#+`, `#-`, `#.` e `#p`;
+- `cons`, listas encadeadas e sequências preguiçosas (use vetores);
+- estruturas de dados persistentes, namespaces e `require` do Clojure.
+
+## Documentação
+
+- [docs/arquitetura.md](docs/arquitetura.md): o caminho reader → compiler → eval.
+- [docs/reader.md](docs/reader.md): reader e modelo de dados.
+- [docs/compiler.md](docs/compiler.md): formas, `defun`, `let`, `setf`, broadcasting, macros.
+- [docs/core.md](docs/core.md): funções do core científico (Vector/Matrix).
+- [docs/macros.md](docs/macros.md): `defmacro`, quasiquote e `gensym`.
+- [docs/repl.md](docs/repl.md): loader, REPL e linha de comando.
+
+## Estrutura do repositório
+
+| Caminho | Conteúdo |
+|---------|----------|
+| `src/` | o reader, o compilador, o core, o loader e o REPL |
+| `bin/lia` | o executável |
+| `test/` | testes (`Pkg.test()`) |
+| `test/programs/` | programas de exemplo (`.lisp`), cada um com a saída esperada (`.out`); rodam com `load_file` |
+| `docs/` | documentação |

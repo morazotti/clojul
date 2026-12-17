@@ -1,146 +1,177 @@
+# Core científico (Prelude): sequências em Vector, arrays, hash tables, format.
 using Test
-using Clojul
-import Clojul: CORE
+using Lia
 
-const C = CORE
-L = list; V = vector
 @testset "core" begin
-    @testset "aritmética" begin
-        @test C["+"]() == 0 && C["*"]() == 1
-        @test C["+"](1, 2, 3) == 6
-        @test C["-"](5) == -5 && C["-"](10, 1, 2) == 7
-        @test C["*"](2, 3, 4) == 24
-        @test C["/"](6, 3) === 2
-        @test C["/"](1, 2) == 1//2
-        @test C["/"](2) == 1//2
-        @test C["/"](1.0, 4) == 0.25
-        @test_throws DivideError C["/"](1, 0)
-        @test_throws ArgumentError C["+"](1, nothing)
-        @test C["inc"](1) == 2 && C["dec"](1) == 0
+    ev(s, env=new_env()) = eval_string(s, env)
+
+    @testset "sequências sobre Vector" begin
+        @test ev("(mapcar (lambda (x) (* x x)) #(1 2 3))") == [1, 4, 9]
+        @test ev("(mapcar + #(1 2 3) #(10 20))") == [11, 22]          # pára na mais curta
+        @test ev("(mapcar 1+ nil)") == []
+        @test ev("(mapcar (lambda (x) (* x x)) (iota 4))") isa Vector{Int}
+        @test ev("(filter (lambda (x) (> x 1)) #(1 2 3))") == [2, 3]
+        @test ev("(remove-if (lambda (x) (> x 1)) #(1 2 3))") == [1]
+        @test ev("(remove 2 #(1 2 3 2))") == [1, 3]
+        @test ev("(remove-duplicates #(1 2 1 3 2))") == [1, 2, 3]
+        @test ev("(reverse #(1 2 3))") == [3, 2, 1]
+        @test ev("(append #(1) nil #(2 3))") == [1, 2, 3]
+        @test ev("(subseq #(10 20 30 40) 2 3)") == [20, 30]
+        @test ev("(subseq #(10 20 30 40) 3)") == [30, 40]
+        @test ev("(concatenate 'vector #(1) #(2))") == [1, 2]
+        @test ev("(concatenate 'string \"a\" \"b\")") == "ab"
+        @test ev("(vector 1 2.5)") == [1.0, 2.5]
+        @test ev("(coerce #(1 2) 'float)") == [1.0, 2.0]
     end
-    @testset "unchecked (wrap-around)" begin
-        mx, mn = typemax(Int), typemin(Int)
-        @test C["unchecked-add"](mx, 1) == mn
-        @test C["unchecked-subtract"](mn, 1) == mx
-        @test C["unchecked-multiply"](mx, 2) == -2
-        @test C["unchecked-inc"](mx) == mn
-        @test C["unchecked-dec"](mn) == mx
-        @test C["unchecked-negate"](mn) == mn
-        @test C["unchecked-add"](1, 2) == 3 && C["unchecked-negate"](5) == -5
-        @test_throws OverflowError C["+"](mx, 1)
-        @test_throws ArgumentError C["unchecked-add"](1, nothing)
-        @test eval_string("(unchecked-add 9223372036854775807 1)") == mn
-        @test_throws OverflowError eval_string("(+ 9223372036854775807 1)")
-        @test eval_string("(reduce unchecked-add (map * (range 1000) (range 1000)))") == 332833500
+
+    @testset "acesso e predicados" begin
+        @test ev("(first #(7 8 9))") == 7
+        @test ev("(second #(7 8 9))") == 8
+        @test ev("(third #(7 8 9))") == 9
+        @test ev("(last #(7 8 9))") == 9
+        @test ev("(rest #(7 8 9))") == [8, 9]
+        @test ev("(butlast #(7 8 9))") == [7, 8]
+        @test ev("(first nil)") === nothing
+        @test ev("(rest nil)") == []
+        @test ev("(length nil)") == 0
+        @test ev("(length #(1 2))") == 2
+        @test ev("(null nil)") && ev("(null #())") && !ev("(null #(1))")
+        @test ev("(aref #(5 6 7) 2)") == 6
+        @test ev("(position 3 #(1 2 3))") == 3
+        @test ev("(find-if evenp #(1 3 4 5))") == 4
+        @test ev("(find-if evenp #(1 3))") === nothing
+        @test ev("(count-if oddp #(1 2 3))") == 2
+        @test ev("(member 2 #(1 2 3))") == [2, 3]
+        @test ev("(member 9 #(1 2 3))") === nothing
+        @test ev("(some evenp #(1 2 3))") == true
+        @test ev("(some (lambda (x) (and (> x 1) (* x 10))) #(1 2 3))") == 20
+        @test ev("(every plusp #(1 2))") && !ev("(every plusp #(1 -2))")
+        @test ev("(notany minusp #(1 2))") && ev("(notevery plusp #(1 -1))")
+        @test ev("(every plusp nil)") == true
+        @test ev("(zerop 0)") && ev("(oddp 3)") && ev("(floatp 1.0)") && ev("(vectorp #(1))")
+        @test ev("(1+ 1)") == 2 && ev("(1- 1.5)") == 0.5
     end
-    @testset "comparação e igualdade" begin
-        @test C["<"](1, 2, 3) && !C["<"](1, 3, 2)
-        @test C[">"](3, 2, 1) && C["<="](1, 1, 2) && C[">="](2, 2, 1)
-        @test C["<"](1)
-        @test C["="](1, 1) && !C["="](1, 2)
-        @test !C["="](1, 1.0)
-        @test C["="](1.0, 1.0)
-        @test C["="](nothing, nothing) && !C["="](nothing, false)
-        @test C["="](L(1, 2), V(1, 2))
-        @test C["="](hashmap(1, 2), hashmap(1, 2))
-        @test C["="](hashset(1, 2), hashset(2, 1))
-        @test !C["="](V(1), hashset(1))
-        @test C["="]("a", "a") && C["="](keyword("a"), keyword("a"))
-        @test C["="](1, 1, 1) && !C["="](1, 1, 2)
-        @test C["not"](nothing) && C["not"](false) && !C["not"](0) && !C["not"](V())
+
+    @testset "predicados do usuário usam truthy (nil/false)" begin
+        # um predicado que devolve não-Bool: valor é verdadeiro, nil é falso
+        @test ev("(filter (lambda (x) (and (> x 1) x)) #(1 2 3))") == [2, 3]
+        @test ev("(filter (lambda (x) nil) #(1 2))") == []
+        @test ev("(filter (lambda (x) 0) #(1 2))") == [1, 2]   # 0 é verdadeiro
+        @test ev("(count-if (lambda (x) 0) #(1 2))") == 2
     end
-    @testset "seq: first/rest/next/cons/seq" begin
-        for c in (L(1, 2, 3), V(1, 2, 3))
-            @test C["first"](c) == 1
-            @test C["rest"](c) == L(2, 3)
-            @test C["next"](c) == L(2, 3)
-            @test C["seq"](c) == L(1, 2, 3)
-            @test C["second"](c) == 2 && C["last"](c) == 3
-        end
-        @test C["first"](nothing) === nothing
-        @test C["rest"](nothing) == L()
-        @test C["next"](nothing) === nothing
-        @test C["next"](V(1)) === nothing
-        @test C["rest"](V(1)) == L()
-        @test C["seq"](nothing) === nothing && C["seq"](V()) === nothing
-        @test C["seq"]("") === nothing && C["seq"]("ab") == L('a', 'b')
-        @test C["first"](hashmap(1, 2)) == V(1, 2)
-        @test C["seq"](hashmap(1, 2, 3, 4)) == L(V(1, 2), V(3, 4))
-        @test C["first"](hashset(7)) == 7
-        @test C["cons"](0, V(1, 2)) == L(0, 1, 2)
-        @test C["cons"](0, nothing) == L(0)
-        @test C["cons"](0, L(1)) isa PList
-        @test_throws ArgumentError C["seq"](42)
+
+    @testset "reduce e sort" begin
+        @test ev("(reduce + #(1 2 3 4))") == 10
+        @test ev("(reduce + #(1 2 3) :initial-value 10)") == 16
+        @test ev("(reduce - #(10 2 3))") == 5
+        @test ev("(reduce - #(10 2 3) :from-end t)") == 11    # 10 - (2 - 3)
+        @test_throws MethodError ev("(reduce + nil)")         # sem inicial chama (f): Julia não tem +()
+        @test ev("(reduce + nil :initial-value 7)") == 7
+        @test ev("(sort #(3 1 2))") == [1, 2, 3]
+        @test ev("(sort #(3 1 2) >)") == [3, 2, 1]
+        @test ev("(sort #(3 1 2) (lambda (a b) (< a b)))") == [1, 2, 3]
+        v = [3, 1, 2]
+        env = new_env(); Core.eval(env.mod, :(v = $v))
+        ev("(sort v)", env)
+        @test v == [3, 1, 2]                                  # cópia, não destrutivo
+        @test_throws ArgumentError ev("(reduce + #(1) :bogus 1)")
+        @test_throws ArgumentError ev("(reduce + #(1) :initial-value)")
     end
-    @testset "count / nth / get" begin
-        @test C["count"](nothing) == 0
-        @test C["count"](L(1, 2)) == 2 && C["count"](V(1)) == 1
-        @test C["count"](hashmap(1, 2)) == 1 && C["count"](hashset(1, 2, 3)) == 3
-        @test C["count"]("abc") == 3
-        @test C["nth"](V(1, 2), 1) == 2 && C["nth"](L(1, 2), 0) == 1
-        @test C["nth"](V(1, 2), 5, :d) == :d
-        @test_throws BoundsError C["nth"](V(1, 2), 5)
-        @test C["nth"](nothing, 0) === nothing
-        @test C["nth"]("ab", 1) == 'b'
-        @test C["get"](hashmap(:a, 1), :a) == 1
-        @test C["get"](hashmap(:a, 1), :b) === nothing
-        @test C["get"](hashmap(:a, 1), :b, 9) == 9
-        @test C["get"](V(10, 20), 1) == 20 && C["get"](V(10), 3) === nothing
-        @test C["get"](hashset(1), 1) == 1 && C["get"](hashset(1), 2) === nothing
-        @test C["get"](nothing, 1) === nothing
-        @test C["get"](42, 1) === nothing
-        @test C["contains?"](hashmap(1, 2), 1) && !C["contains?"](nothing, 1)
+
+    @testset "funções de função" begin
+        @test ev("((constantly 5) 1 2)") == 5
+        @test ev("((complement evenp) 3)") == true
+        @test ev("((compose 1+ 1+) 1)") == 3
+        @test ev("(identity 4)") == 4
     end
-    @testset "conj / assoc / dissoc / disj" begin
-        @test C["conj"](L(2), 1) == L(1, 2)
-        @test C["conj"](V(1), 2, 3) == V(1, 2, 3)
-        @test C["conj"](hashset(1), 2) == hashset(1, 2)
-        @test C["conj"](hashmap(1, 2), V(3, 4)) == hashmap(1, 2, 3, 4)
-        @test C["conj"](hashmap(1, 2), hashmap(3, 4)) == hashmap(1, 2, 3, 4)
-        @test C["conj"](nothing, 1) == L(1)
-        @test C["conj"](nothing, 1, 2) == L(2, 1)
-        v = V(1, 2); C["conj"](v, 3); @test v == V(1, 2)
-        @test C["assoc"](hashmap(1, 2), 1, 9, 5, 6) == hashmap(1, 9, 5, 6)
-        @test C["assoc"](V(1, 2), 0, 9) == V(9, 2)
-        @test C["assoc"](nothing, :a, 1) == hashmap(:a, 1)
-        @test C["dissoc"](hashmap(1, 2, 3, 4), 1) == hashmap(3, 4)
-        @test C["disj"](hashset(1, 2), 1) == hashset(2)
+
+    @testset "números e arrays" begin
+        @test ev("(make-array 3)") == zeros(3)
+        @test ev("(make-array 3 :initial-element 7)") == [7, 7, 7]
+        @test ev("(make-array #(2 2) :element-type Int)") == zeros(Int, 2, 2)
+        @test ev("(array-dimensions (make-array #(2 3)))") == [2, 3]
+        @test ev("(array-rank (make-array #(2 3)))") == 2
+        @test ev("(array-total-size (make-array #(2 3)))") == 6
+        @test ev("(iota 5)") == [0, 1, 2, 3, 4]
+        @test ev("(iota 3 1 2)") == [1, 3, 5]
+        @test ev("(linspace 0 1 5)") == [0.0, 0.25, 0.5, 0.75, 1.0]
+        @test ev("(eye 2)") == [1.0 0.0; 0.0 1.0]
+        @test ev("(ceiling 1.2)") == 2.0 && ev("(truncate -1.7)") == -1.0
+        @test 0 <= ev("(random 10)") < 10
+        @test ev("(vector-push-extend 4 (vector 1 2 3))") == [1, 2, 3, 4]
+        @test_throws ArgumentError ev("(make-array 3 :foo 1)")
     end
-    @testset "predicados" begin
-        @test C["nil?"](nothing) && !C["nil?"](false)
-        @test C["some?"](false) && !C["some?"](nothing)
-        @test C["list?"](L()) && !C["list?"](V()) && C["vector?"](V())
-        @test C["map?"](hashmap()) && C["set?"](hashset())
-        @test C["coll?"](V()) && !C["coll?"](nothing) && !C["coll?"]("a")
-        @test C["sequential?"](V()) && !C["sequential?"](hashset())
-        @test C["empty?"](nothing) && C["empty?"](V()) && !C["empty?"](L(1))
-        @test C["number?"](1) && C["integer?"](1) && !C["integer?"](1.0) && C["float?"](1.0)
-        @test !C["integer?"](true)
-        @test C["string?"]("a") && C["keyword?"](keyword("a")) && C["symbol?"](Sym("a"))
-        @test C["zero?"](0) && C["pos?"](1) && C["neg?"](-1) && C["even?"](2) && C["odd?"](3)
-        @test C["fn?"](C["+"])
+
+    @testset "álgebra linear e estatística" begin
+        @test ev("(dot #(1 2 3) #(4 5 6))") == 32
+        @test ev("(norm #(3 4))") == 5.0
+        @test ev("(det #2A((1 2) (3 4)))") ≈ -2.0
+        @test ev("(inv (eye 2))") == [1.0 0.0; 0.0 1.0]
+        @test ev("(* #2A((1 2) (3 4)) #(1 1))") == [3, 7]
+        @test ev("(mean #(1 2 3))") == 2.0
+        @test ev("(median #(3 1 2))") == 2.0
+        @test ev("(std #(1 2 3))") ≈ 1.0
+        @test ev("(sum #(1 2 3))") == 6
+        @test ev("(maximum #(1 5 2))") == 5
     end
-    @testset "construtores" begin
-        @test C["vec"](L(1, 2)) == V(1, 2)
-        @test C["set"](V(1, 1, 2)) == hashset(1, 2)
-        @test C["keys"](hashmap(1, 2)) == L(1) && C["vals"](hashmap(1, 2)) == L(2)
-        @test C["empty"](V(1)) == V() && C["empty"](nothing) === nothing
+
+    @testset "hash tables" begin
+        env = new_env()
+        ev("(defvar h (make-hash-table))", env)
+        ev("(setf (gethash :a h) 1 (gethash :b h) 2)", env)
+        @test ev("(hash-table-count h)", env) == 2
+        @test sort(ev("(hash-table-keys h)", env)) == [:a, :b]
+        @test sort(ev("(hash-table-values h)", env)) == [1, 2]
+        @test ev("(remhash :a h)", env) == true
+        @test ev("(remhash :zz h)", env) == false
+        @test ev("(hash-table-count h)", env) == 1
+        @test ev("(hash-table-p h)", env) && !ev("(hash-table-p 1)", env)
+        ev("(setf (gethash :c h) 3)", env)
+        seen = ev("(let ((n 0)) (maphash (lambda (k v) (setf n (+ n v))) h) n)", env)
+        @test seen == 5
+        ev("(clrhash h)", env)
+        @test ev("(hash-table-count h)", env) == 0
     end
-    @testset "str / println" begin
-        @test C["str"]() == ""
-        @test C["str"](nothing) == ""
-        @test C["str"]("a", 1, keyword("b"), nothing, 'c') == "a1:bc"
-        @test C["str"](V(1, "a")) == "[1 \"a\"]"
-        @test C["str"](1//2) == "1/2"
-        @test C["str"](true) == "true"
-        @test C["pr-str"]("a", 1) == "\"a\" 1"
+
+    @testset "formas (macros): list, first, rest, append" begin
+        env = new_env()
+        @test ev("(first (list 1 2 3))") == 1
+        @test ev("(rest (list 1 2 3))") == Expr(:list, 2, 3)
+        @test ev("(append (list 1) (list 2))") == Expr(:list, 1, 2)
+        @test ev("(length (list 1 2))") == 2
+        @test ev("(listp (list))") && !ev("(listp #(1))")
+        ev("(defmacro soma-tudo (&rest xs) (append (list '+) xs))", env)
+        @test ev("(soma-tudo 1 2 3)", env) == 6
+        @test_throws ArgumentError ev("(first 5)")
+    end
+
+    @testset "saída: format, princ, prin1" begin
+        @test ev("(format nil \"x=~a y=~s~%\" \"a\" \"b\")") == "x=a y=\"b\"\n"
+        @test ev("(format nil \"~d~~~f\" 3 2)") == "3~2.0"
+        @test ev("(format nil \"sem diretivas\")") == "sem diretivas"
+        @test_throws ArgumentError ev("(format nil \"~a\")")
+        @test_throws ArgumentError ev("(format nil \"x\" 1)")
+        @test_throws ArgumentError ev("(format nil \"~q\" 1)")
+        @test_throws ArgumentError ev("(format nil \"fim ~\")")
         out = mktemp() do path, io
             redirect_stdout(io) do
-                @test C["println"]("a", V("b"), nothing) === nothing
+                ev("(format t \"oi~%\")"); ev("(princ \"a\")"); ev("(prin1 \"a\")"); ev("(terpri)")
             end
             flush(io)
             read(path, String)
         end
-        @test out == "a [\"b\"] nil\n"
+        @test out == "oi\na\"a\"\n"
+    end
+
+    @testset "importação no ambiente" begin
+        e1, e2 = new_env(), new_env()
+        # o usuário pode estender um nome do core com outra aridade; (defun first (x))
+        # com a mesma assinatura sobrescreveria o método do Prelude (compartilhado entre
+        # ambientes: limitação conhecida, veja docs/core.md)
+        ev("(defun first (x y) (list x y))", e1)
+        @test ev("(first 1 2)", e1) == Expr(:list, 1, 2)
+        @test ev("(first #(1))", e1) == 1
+        @test ev("(first #(1))", e2) == 1
+        @test e2 isa CEnv
     end
 end

@@ -1,263 +1,293 @@
-# core: primitivas nativas de que clojure.core depende.
+# core: biblioteca científica sobre Vector/Matrix/Dict do Julia.
 #
-# Operam só sobre as estruturas de data.jl (e valores Julia: números, strings,
-# chars, bool, nothing = nil). seq é um protocolo mínimo: seq/first/rest/next.
-# Nomes Clojure que colidem com Base (+, <, =, not...) vivem em Julia com nomes
-# próprios (add, lt, equiv, not_) e são ligados ao nome Clojure na tabela CORE.
+# Sem cons nem seqs preguiçosas: toda função de sequência recebe um vetor (ou
+# nil, que é a sequência vazia) e devolve um vetor novo, contíguo e eager. As
+# funções com nome de Common Lisp (mapcar, reduce, find-if, make-array,
+# hash-table-count...) vivem no módulo Prelude com o nome já em snake_case;
+# `new_env` as importa no módulo do ambiente, onde o usuário pode estendê-las.
+#
+# Índices são os do Julia (a partir de 1), como em `aref`/`setf aref` do
+# compilador. `subseq` segue a mesma regra e inclui o fim. Predicados do usuário
+# valem pela truthy do dialeto (só nil e false são falsos).
+#
+# `list`, `first`, `rest`, `append`... também aceitam formas (Expr :list), para
+# escrever macros; sobre vetores devolvem vetores.
 
-# ---- seq --------------------------------------------------------------------
+module Prelude
 
-# Elementos de qualquer "seqable" como Vector{Any}; erro nos demais.
+using LinearAlgebra, Statistics
+
+const _parent = Base.parentmodule(@__MODULE__)
+const _truthy = _parent.truthy
+const _print_str = _parent.print_str
+
+# ---- sequências -------------------------------------------------------------
+
+_islist(x) = x isa Expr && x.head === :list
+
+# Elementos de uma sequência como vetor; nil é vazio.
 _items(::Nothing) = Any[]
-_items(c::Sequential) = c.items
-_items(s::PSet) = s.ks
-_items(c::Union{PRange,FastSeq}) = Any[c...]
-_items(m::PMap) = Any[PVector(Any[k, m.d[k]]) for k in m.ks]
-_items(s::AbstractString) = Any[c for c in s]
-_items(v::AbstractVector) = Any[v...]
-_items(x) = throw(ArgumentError("Don't know how to create a seq from: " * print_str(x)))
+_items(x::AbstractVector) = x
+_items(x::Tuple) = collect(x)
+_items(x::Expr) = _islist(x) ? x.args : throw(ArgumentError("não é uma sequência: " * _print_str(x)))
+_items(x::AbstractString) = collect(x)
+_items(x::AbstractArray) = vec(x)
+_items(x) = throw(ArgumentError("não é uma sequência: " * _print_str(x)))
 
-seq(x) = (it = _items(x); isempty(it) ? nothing : PList(Any[it...]))
-first(c::Union{AbstractString,AbstractVector}) = (it = _items(c); isempty(it) ? nothing : it[1])
-first(m::PMap) = (it = _items(m); isempty(it) ? nothing : it[1])
-rest(x) = (it = _items(x); length(it) <= 1 ? PList(Any[]) : PList(it[2:end]))
-next(x) = (it = _items(x); length(it) <= 1 ? nothing : PList(it[2:end]))
-cons(x, coll) = PList(Any[x; _items(coll)])
-second(x) = first(next(x))
-last(x) = (it = _items(x); isempty(it) ? nothing : it[end])
-empty_p(x) = isempty(_items(x))
+# devolve `v` do mesmo tipo de sequência que `like` (forma -> forma, resto -> vetor)
+_like(like, v::AbstractVector) = _islist(like) ? Expr(:list, v...) : v
 
-# ---- count / nth / get ------------------------------------------------------
+"(list a b ...): forma (Expr :list). Serve para escrever macros; para dados use `vector`."
+list(xs...) = Expr(:list, xs...)
+"(vector a b ...): Vector com o eltype inferido dos argumentos."
+vector(xs...) = collect(xs)
 
-count(x) = length(_items(x))
-nth(::Nothing, i::Integer) = nothing
-nth(::Nothing, i::Integer, default) = default
-function nth(x::Union{AbstractString,PSet,PMap}, i::Integer)
+length(x) = Base.length(_items(x))
+null(x) = x === nothing || Base.isempty(_items(x))
+endp(x) = null(x)
+
+first(x) = (it = _items(x); Base.isempty(it) ? nothing : it[1])
+second(x) = (it = _items(x); Base.length(it) < 2 ? nothing : it[2])
+third(x) = (it = _items(x); Base.length(it) < 3 ? nothing : it[3])
+last(x) = (it = _items(x); Base.isempty(it) ? nothing : it[end])
+rest(x) = (it = _items(x); _like(x, Base.isempty(it) ? it[1:0] : it[2:end]))
+butlast(x) = (it = _items(x); _like(x, Base.isempty(it) ? it[1:0] : it[1:end-1]))
+elt(x, i::Integer) = _items(x)[i]
+aref(a, idx...) = getindex(a, idx...)
+
+"(subseq seq start [end]): de `start` a `end`, inclusive, índices a partir de 1."
+function subseq(x, start::Integer, stop::Union{Integer,Nothing}=nothing)
     it = _items(x)
-    0 <= i < length(it) || throw(BoundsError(x, i))
-    it[i + 1]
+    _like(x, it[start:(stop === nothing ? Base.length(it) : stop)])
 end
-nth(x::Union{AbstractString,PSet,PMap}, i::Integer, default) =
-    (it = _items(x); 0 <= i < length(it) ? it[i + 1] : default)
-get(s::AbstractString, i, default=nothing) =
-    i isa Integer && 0 <= i < length(s) ? _items(s)[i + 1] : default
-get(x, k, default=nothing) = default   # qualquer outro tipo: nil
 
-# keyword, map, set e vector são chamáveis como em Clojure: (:a m), (m :a), (#{1} x), ([1 2] 0)
-(k::Keyword)(m, default=nothing) = get(m, k, default)
-(m::PMap)(k, default=nothing) = get(m, k, default)
-(s::PSet)(k, default=nothing) = get(s, k, default)
-(v::PVector)(i, default=nothing) = get(v, i, default)
+copy_seq(x) = _like(x, Base.copy(_items(x)))
+reverse(x) = _like(x, Base.reverse(_items(x)))
 
-# ---- conj / assoc estendidos ------------------------------------------------
-
-conj(::Nothing, x, xs...) = conj(conj(nothing, x), xs...)
-conj(c::Coll) = c
-conj(::Nothing) = nothing
-conj(m::PMap, ::Nothing) = m
-function conj(m::PMap, e::PMap)
-    for k in e.ks
-        m = assoc(m, k, e.d[k])
+function append(xs...)
+    like = nothing
+    for x in xs
+        x === nothing || (like = x; break)
     end
-    m
-end
-dissoc(m::PMap) = m
-assoc(c, k, v) = throw(ArgumentError("assoc not supported on " * print_str(c)))
-disj(::Nothing, x) = nothing
-
-# ---- aritmética -------------------------------------------------------------
-
-_num(x::Number) = x
-_num(x::Bool) = throw(ArgumentError("Cannot cast " * print_str(x) * " to a number"))
-_num(x) = throw(ArgumentError("Cannot cast " * print_str(x) * " to a number"))
-
-# Inteiros de 64 bits estouram com erro (ArithmeticException em Clojure).
-function _arith(checked, f, x, y)
-    _num(x); _num(y)
-    x isa Int && y isa Int ? checked(x, y) : f(x, y)
+    _like(like, vcat((collect(_items(x)) for x in xs)...))
 end
 
-add() = 0
-add(x) = _num(x)
-add(x, y) = _arith(Base.checked_add, +, x, y)
-add(x, y, zs...) = foldl(add, zs; init=add(x, y))
-mul() = 1
-mul(x) = _num(x)
-mul(x, y) = _arith(Base.checked_mul, *, x, y)
-mul(x, y, zs...) = foldl(mul, zs; init=mul(x, y))
-sub(x) = -_num(x)
-sub(x, y) = _arith(Base.checked_sub, -, x, y)
-sub(x, y, zs...) = foldl(sub, zs; init=sub(x, y))
+"(concatenate 'vector a b), 'list ou 'string."
+function concatenate(type::Symbol, xs...)
+    type === :string && return join((string(x) for x in xs), "")
+    items = vcat((collect(_items(x)) for x in xs)...)
+    type === :list ? Expr(:list, items...) :
+    type === :vector ? items :
+    throw(ArgumentError("concatenate: tipo desconhecido '$type"))
+end
 
-# Divisão exata de inteiros dá Int ou Rational (como o ratio de Clojure).
-function div2(x, y)
-    _num(x); _num(y)
-    if x isa Integer && y isa Integer
-        y == 0 && throw(DivideError())
-        r = x // y
-        return denominator(r) == 1 ? numerator(r) : r
+function coerce(x, type::Symbol)
+    type in (:vector, :array) && return collect(_items(x))
+    type === :list && return Expr(:list, _items(x)...)
+    type in (:float, Symbol("double-float"), Symbol("single-float")) &&
+        return x isa AbstractArray ? Float64.(x) : Float64(x)
+    type === :integer && return x isa AbstractArray ? Int.(x) : Int(x)
+    type === :complex && return x isa AbstractArray ? ComplexF64.(x) : ComplexF64(x)
+    throw(ArgumentError("coerce: tipo desconhecido '$type"))
+end
+
+# ---- funções de ordem superior, sempre eager --------------------------------
+
+mapcar(f, x) = (it = _items(x); Base.isempty(it) ? Any[] : Base.map(f, it))
+mapcar(f, x, ys...) = [f(t...) for t in zip(_items(x), (_items(y) for y in ys)...)]
+mapc(f, x, ys...) = (mapcar(f, x, ys...); x)
+mapcan(f, x, ys...) = append(mapcar(f, x, ys...)...)
+
+filter(pred, x) = (it = _items(x); _like(x, [e for e in it if _truthy(pred(e))]))
+remove_if_not(pred, x) = filter(pred, x)
+remove_if(pred, x) = filter(e -> !_truthy(pred(e)), x)
+remove(item, x) = filter(e -> !(e == item), x)
+remove_duplicates(x) = _like(x, unique(_items(x)))
+
+position_if(pred, x) = findfirst(e -> _truthy(pred(e)), _items(x))
+position(item, x) = findfirst(e -> e == item, _items(x))
+find_if(pred, x) = (i = position_if(pred, x); i === nothing ? nothing : _items(x)[i])
+find(item, x) = (i = position(item, x); i === nothing ? nothing : _items(x)[i])
+count_if(pred, x) = Base.count(e -> _truthy(pred(e)), _items(x))
+"(member item seq): o sufixo de `seq` a partir de `item`, ou nil."
+member(item, x) = (i = position(item, x); i === nothing ? nothing : _like(x, _items(x)[i:end]))
+
+function some(pred, x, ys...)
+    for t in zip(_items(x), (_items(y) for y in ys)...)
+        r = pred(t...)
+        _truthy(r) && return r
     end
-    x / y
+    nothing
 end
-div(x) = div2(1, x)
-div(x, y) = div2(x, y)
-div(x, y, zs...) = foldl(div2, zs; init=div2(x, y))
+every(pred, x, ys...) = all(t -> _truthy(pred(t...)), zip(_items(x), (_items(y) for y in ys)...))
+notany(pred, x, ys...) = !_truthy(some(pred, x, ys...))
+notevery(pred, x, ys...) = !every(pred, x, ys...)
 
-inc(x) = add(x, 1)
-dec(x) = sub(x, 1)
-
-# Variantes sem checagem: Int64 dá a volta (wrap-around), como no Clojure.
-unchecked_add(x, y) = Base.:+(_num(x), _num(y))
-unchecked_subtract(x, y) = Base.:-(_num(x), _num(y))
-unchecked_multiply(x, y) = Base.:*(_num(x), _num(y))
-unchecked_inc(x) = unchecked_add(x, 1)
-unchecked_dec(x) = unchecked_subtract(x, 1)
-unchecked_negate(x) = Base.:-(_num(x))
-quot(x, y) = Base.div(_num(x), _num(y))
-rem(x, y) = Base.rem(_num(x), _num(y))
-mod(x, y) = Base.mod(_num(x), _num(y))
-
-# ---- comparação -------------------------------------------------------------
-
-_chain(f, x) = (_num(x); true)
-_chain(f, x, y, zs...) = f(_num(x), _num(y)) && (isempty(zs) || _chain(f, y, zs...))
-lt(xs...) = _chain(<, xs...)
-gt(xs...) = _chain(>, xs...)
-le(xs...) = _chain(<=, xs...)
-ge(xs...) = _chain(>=, xs...)
-num_eq(xs...) = _chain(==, xs...)
-
-# Igualdade de Clojure: 1 e 1.0 são diferentes; listas e vetores se igualam.
-# (Dentro de coleções vale a isequal de data.jl.)
-function equiv(x, y)
-    (x isa Bool || y isa Bool) && return x === y
-    x isa Number && y isa Number && return (x isa AbstractFloat) == (y isa AbstractFloat) && x == y
-    x isa Number || y isa Number ? false : isequal(x, y)
+"""
+(reduce f seq [:initial-value v] [:from-end t]). Sem valor inicial, uma sequência
+vazia chama `(f)`.
+"""
+function reduce(f, x, kw...)
+    isodd(Base.length(kw)) && throw(ArgumentError("reduce: palavra-chave sem valor"))
+    it = _items(x)
+    init, has_init, from_end = nothing, false, false
+    for i in 1:2:Base.length(kw)
+        k, v = kw[i], kw[i+1]
+        if k === Symbol("initial-value"); init, has_init = v, true
+        elseif k === Symbol("from-end"); from_end = _truthy(v)
+        else throw(ArgumentError("reduce: palavra-chave desconhecida $k"))
+        end
+    end
+    Base.isempty(it) && return has_init ? init : f()
+    from_end && return has_init ? foldr(f, it; init) : foldr(f, it)
+    has_init ? foldl(f, it; init) : foldl(f, it)
 end
-equiv(x) = true
-equiv(x, y, zs...) = equiv(x, y) && (isempty(zs) || equiv(y, zs...))
 
-not_(x) = !truthy(x)
+"(sort seq [pred]): cópia ordenada (estável); sem `pred`, usa `<`."
+sort(x) = _like(x, Base.sort(_items(x); alg=Base.Sort.MergeSort))
+sort(x, pred) = _like(x, Base.sort(_items(x); lt=(a, b) -> _truthy(pred(a, b)), alg=Base.Sort.MergeSort))
+stable_sort(x, pred...) = sort(x, pred...)
+
+identity(x) = x
+constantly(x) = (args...) -> x
+complement(f) = (args...) -> !_truthy(f(args...))
+compose(fs...) = foldr((f, g) -> (args...) -> f(g(args...)), fs; init=identity)
 
 # ---- predicados -------------------------------------------------------------
 
-nil_p(x) = x === nothing
-some_p(x) = x !== nothing
-true_p(x) = x === true
-false_p(x) = x === false
-number_p(x) = x isa Number && !(x isa Bool)
-integer_p(x) = x isa Integer && !(x isa Bool)
-float_p(x) = x isa AbstractFloat
-string_p(x) = x isa AbstractString
-char_p(x) = x isa Char
-keyword_p(x) = x isa Keyword
-symbol_p(x) = x isa Sym
-list_p(x) = x isa PList
-seq_p(x) = x isa PList
-vector_p(x) = x isa PVector
-map_p(x) = x isa PMap
-set_p(x) = x isa PSet
-coll_p(x) = x isa Coll
-sequential_p(x) = x isa Sequential
-seqable_p(x) = x === nothing || x isa Coll || x isa AbstractString
-fn_p(x) = x isa Function
-zero_p(x) = _num(x) == 0
-pos_p(x) = _num(x) > 0
-neg_p(x) = _num(x) < 0
-even_p(x) = iseven(x)
-odd_p(x) = isodd(x)
-contains_p(c, k) = c === nothing ? false : contains(c, k)
-contains(::Nothing, k) = false
-contains(s::AbstractString, i) = i isa Integer && 0 <= i < length(s)
+atom(x) = !(x isa AbstractArray || _islist(x))
+listp(x) = _islist(x)
+vectorp(x) = x isa AbstractVector
+arrayp(x) = x isa AbstractArray
+numberp(x) = x isa Number
+integerp(x) = x isa Integer
+rationalp(x) = x isa Union{Integer,Rational}
+floatp(x) = x isa AbstractFloat
+realp(x) = x isa Real
+complexp(x) = x isa Complex
+stringp(x) = x isa AbstractString
+characterp(x) = x isa AbstractChar
+symbolp(x) = x isa Symbol
+functionp(x) = x isa Function
+hash_table_p(x) = x isa AbstractDict
+zerop(x) = x == 0
+plusp(x) = x > 0
+minusp(x) = x < 0
+evenp(x) = iseven(x)
+oddp(x) = isodd(x)
 
-# ---- construtores / utilitários --------------------------------------------
+# ---- números ----------------------------------------------------------------
 
-identity(x) = x
-set(xs) = hashset(_items(xs)...)
-hash_map(kvs...) = hashmap(kvs...)
-vec(xs::Union{Nothing,Coll,AbstractString}) = PVector(Any[_items(xs)...])
-keys(::Nothing) = nothing
-vals(::Nothing) = nothing
-empty(c::PList) = PList(Any[])
-empty(c::PVector) = PVector(Any[])
-empty(c::PMap) = hashmap()
-empty(c::PSet) = hashset()
-empty(x) = nothing
+@eval $(Symbol("1+"))(x) = x + one(x)
+@eval $(Symbol("1-"))(x) = x - one(x)
+ceiling(x, args...) = Base.ceil(x, args...)
+truncate(x, args...) = Base.trunc(x, args...)
+signum(x) = sign(x)
+"(random n): inteiro em [0, n) se `n` é inteiro, real em [0, n) se é float."
+random(n::Integer) = rand(0:n-1)
+random(x::AbstractFloat) = x * rand(typeof(x))
 
-# ---- str / println ----------------------------------------------------------
+# ---- arrays -----------------------------------------------------------------
 
-print_str(io::IO, x::Rational) = print(io, numerator(x), '/', denominator(x))
-
-# Forma "para humanos" (print/str): strings e chars crus no nível de topo.
-_display(io::IO, x::Union{AbstractString,Char}) = print(io, x)
-_display(io::IO, x) = print_str(io, x)
-
-str_part(::Nothing) = ""
-str_part(x::Union{AbstractString,Char}) = string(x)
-str_part(x) = print_str(x)
-str(xs...) = join((str_part(x) for x in xs), "")
-
-pr_str(xs...) = join((print_str(x) for x in xs), " ")
-function print_(xs...)
-    io = stdout
-    for (i, x) in enumerate(xs)
-        i > 1 && print(io, ' ')
-        x === nothing ? print(io, "nil") : _display(io, x)
+"""
+(make-array dims [:initial-element x] [:element-type T]): sem `:initial-element`,
+zeros do tipo (Float64 por padrão).
+"""
+function make_array(dims, kw...)
+    isodd(Base.length(kw)) && throw(ArgumentError("make-array: palavra-chave sem valor"))
+    init, has_init, T = nothing, false, Float64
+    for i in 1:2:Base.length(kw)
+        k, v = kw[i], kw[i+1]
+        if k === Symbol("initial-element"); init, has_init = v, true
+        elseif k === Symbol("element-type"); T = v
+        else throw(ArgumentError("make-array: palavra-chave desconhecida $k"))
+        end
     end
-    nothing
-end
-function println(xs...)
-    print_(xs...)
-    Base.println(stdout)
-    nothing
-end
-function prn(xs...)
-    Base.println(stdout, pr_str(xs...))
-    nothing
+    d = dims isa Integer ? (dims,) : Tuple(dims)
+    has_init ? fill(init, d...) : zeros(T, d...)
 end
 
-# ---- apply, list*, concat, reverse, sort ------------------------------------
+array_dimensions(a) = collect(size(a))
+array_dimension(a, i::Integer) = size(a, i)
+array_rank(a) = ndims(a)
+array_total_size(a) = Base.length(a)
+vector_push_extend(x, v) = (push!(v, x); v)
 
-apply(f, args...) = (isempty(args) && throw(ArgumentError("apply needs a collection"));
-                     f(args[1:end-1]..., _items(args[end])...))
-list_star(args...) = (isempty(args) ? nothing :
-                      (it = Any[_items(args[end])...]; seq(Any[args[1:end-1]...; it])))
-concat(colls...) = PList(Any[x for c in colls for x in _items(c)])
-reverse(c) = PList(Base.reverse(Any[_items(c)...]))
-_lt(cmp) = (a, b) -> (r = cmp(a, b); r isa Bool ? r : r < 0)
-sort(c) = PList(Base.sort!(Any[_items(c)...]; lt=isless))
-sort(cmp, c) = PList(Base.sort!(Any[_items(c)...]; lt=_lt(cmp)))
-subvec(v, s, e=count(v)) = PVector(Any[_items(v)[s+1:e]...])
+"(iota n [start step]): n números a partir de `start` (0) com passo `step` (1)."
+iota(n::Integer, start=0, step=1) = collect(start .+ step .* (0:n-1))
+"(linspace a b n): n pontos igualmente espaçados de a a b, inclusive."
+linspace(a, b, n::Integer) = collect(range(float(a), float(b), length=n))
+"(eye n): matriz identidade n×n (Float64)."
+eye(n::Integer) = Matrix{Float64}(I, n, n)
 
-# ---- tabela nome Clojure -> função -----------------------------------------
+# ---- hash tables ------------------------------------------------------------
 
-const CORE = Dict{String,Any}(
-    "+" => add, "-" => sub, "*" => mul, "/" => div,
-    "<" => lt, ">" => gt, "<=" => le, ">=" => ge, "==" => num_eq,
-    "=" => equiv, "not" => not_,
-    "unchecked-add" => unchecked_add, "unchecked-subtract" => unchecked_subtract,
-    "unchecked-multiply" => unchecked_multiply, "unchecked-inc" => unchecked_inc,
-    "unchecked-dec" => unchecked_dec, "unchecked-negate" => unchecked_negate,
-    "inc" => inc, "dec" => dec, "quot" => quot, "rem" => rem, "mod" => mod,
-    "first" => first, "rest" => rest, "next" => next, "cons" => cons,
-    "second" => second, "last" => last, "seq" => seq,
-    "conj" => conj, "count" => count, "get" => get, "assoc" => assoc,
-    "dissoc" => dissoc, "disj" => disj, "nth" => nth, "contains?" => contains_p,
-    "keys" => keys, "vals" => vals, "empty" => empty, "empty?" => empty_p,
-    "list" => list, "vector" => vector, "hash-map" => hash_map,
-    "hash-set" => hashset, "vec" => vec, "set" => set, "identity" => identity,
-    "nil?" => nil_p, "some?" => some_p, "true?" => true_p, "false?" => false_p,
-    "number?" => number_p, "integer?" => integer_p, "float?" => float_p,
-    "string?" => string_p, "char?" => char_p, "keyword?" => keyword_p,
-    "symbol?" => symbol_p, "list?" => list_p, "seq?" => seq_p,
-    "vector?" => vector_p, "map?" => map_p, "set?" => set_p, "coll?" => coll_p,
-    "sequential?" => sequential_p, "seqable?" => seqable_p, "fn?" => fn_p,
-    "zero?" => zero_p, "pos?" => pos_p, "neg?" => neg_p,
-    "even?" => even_p, "odd?" => odd_p,
-    "str" => str, "pr-str" => pr_str, "print" => print_, "println" => println,
-    "prn" => prn,
-    "apply" => apply, "list*" => list_star, "concat" => concat,
-    "reverse" => reverse, "sort" => sort, "subvec" => subvec,
-    "range" => range_, "map" => map_, "filter" => filter_, "reduce" => reduce_,
-    "into" => into, "reduced" => reduced, "reduced?" => reduced_p,
-)
+hash_table_count(h) = Base.length(h)
+remhash(k, h) = (r = haskey(h, k); delete!(h, k); r)
+clrhash(h) = (empty!(h); h)
+maphash(f, h) = (for (k, v) in h; f(k, v); end; nothing)
+hash_table_keys(h) = collect(keys(h))
+hash_table_values(h) = collect(values(h))
+
+# ---- saída ------------------------------------------------------------------
+
+"(princ x): forma para humanos (strings e chars sem aspas). Devolve x."
+princ(x) = (print(x isa Union{AbstractString,Char} ? x : _print_str(x)); x)
+"(prin1 x): forma legível pelo reader. Devolve x."
+prin1(x) = (print(_print_str(x)); x)
+terpri() = (println(); nothing)
+write_line(s) = (println(s); s)
+pr_str(x) = _print_str(x)
+
+"""
+(format dest controle args...): ~a (princ), ~s (prin1), ~d, ~f, ~% e ~~.
+`dest` t escreve na saída padrão e devolve nil; nil devolve a string.
+"""
+function format(dest, ctl::AbstractString, args...)
+    io = IOBuffer()
+    cs = collect(ctl)
+    i, k = 1, 1
+    while i <= Base.length(cs)
+        c = cs[i]
+        if c != '~'
+            print(io, c); i += 1; continue
+        end
+        i < Base.length(cs) || throw(ArgumentError("format: ~ no fim do controle"))
+        d = lowercase(cs[i+1]); i += 2
+        if d == '%'; println(io)
+        elseif d == '~'; print(io, '~')
+        elseif d in ('a', 's', 'd', 'f')
+            k <= Base.length(args) || throw(ArgumentError("format: poucos argumentos"))
+            a = args[k]; k += 1
+            if d == 'a'; print(io, a isa Union{AbstractString,Char} ? a : _print_str(a))
+            elseif d == 's'; print(io, _print_str(a))
+            elseif d == 'd'; print(io, a)
+            else print(io, a isa AbstractFloat ? a : float(a))
+            end
+        else
+            throw(ArgumentError("format: diretiva desconhecida ~$(cs[i-1])"))
+        end
+    end
+    k <= Base.length(args) && throw(ArgumentError("format: argumentos demais"))
+    s = String(take!(io))
+    dest === nothing && return s
+    print(dest === true ? stdout : dest, s)
+    nothing
+end
+
+# ---- nomes visíveis nos ambientes -------------------------------------------
+
+# Do LinearAlgebra/Statistics, valem como estão no Lisp.
+const REEXPORTS = Symbol[:dot, :cross, :norm, :det, :inv, :tr, :diag, :diagm, :kron,
+    :eigvals, :eigen, :svd, :qr, :lu, :mean, :median, :std, :var, :cor, :cov]
+
+# Funções deste módulo (os nomes sem `_`) mais os re-exportados.
+function core_names()
+    own = [n for n in names(@__MODULE__; all=true)
+           if !startswith(String(n), r"[_#]") && isdefined(@__MODULE__, n) &&
+              getfield(@__MODULE__, n) isa Function &&
+              n !== :eval && n !== :include && n !== :core_names]
+    unique!(vcat(own, REEXPORTS))
+end
+
+end # module Prelude

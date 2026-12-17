@@ -1,0 +1,8 @@
+(defun fib (n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
+(format t "~a~%" (fib 10))
+(format t "~a~%" (mapcar fib #(0 1 2 3 4 5 6 7 8 9)))
+(defun fib-iter (n)
+  (let ((a 0) (b 1))
+    (dotimes (i n) (setf b (+ a b) a (- b a)))
+    a))
+(format t "~a~%" (fib-iter 50))

@@ -1,256 +1,160 @@
-using Clojul
+using Test
+using Lia
+using Lia: read_string, read_all, ReaderError
 
-@testset "reader: casos-limite" begin
-    rd(s) = read_string(s)
-    err(s) = try; read_all(s); nothing; catch e; e; end
-    k = keyword
+# Bordas do reader (oou.6): EOF em cada contexto, Unicode, #nA irregular,
+# posições de erro e tokens ambíguos.
+const rse = read_string
+Le(args...) = Expr(:list, args...)
 
-    @testset "numeros" begin
-        @test rd("-0x10") === -16 && rd("+0xff") === 255
-        @test rd("1N") == 1 && rd("1.5M") === 1.5
-        @test rd("9223372036854775807") === typemax(Int)
-        @test rd("9223372036854775808") isa BigInt
-        @test rd("-9223372036854775809") isa BigInt
-        @test rd("1.") === 1.0 && rd("0.5") === 0.5 && rd("-0.0") === -0.0
-        @test rd("1E5") === 100000.0
-        @test rd("##-Inf") == -Inf
-        @test err("1/2") isa ReaderError
-        @test err("0x") isa ReaderError
-        @test err("##Foo") isa ReaderError
-        @test err("1.2.3") isa ReaderError
-        @test rd("-a") == Sym("-a") && rd("+a") == Sym("+a")
-        @test rd("[1 -2 +3]") == vector(1, -2, 3)
-    end
+# (linha, coluna) do erro, ou nothing se não for ReaderError.
+errpos(s) = try rse(s); nothing catch e; e isa ReaderError ? (e.line, e.col) : nothing end
 
-    @testset "simbolos e keywords" begin
-        @test rd("a'b") == Sym("a'b")
-        @test rd("a.b/c-d?") == Sym("a.b", "c-d?")
-        @test rd("é→λ") == Sym("é→λ")
-        @test rd("*x*") == Sym("*x*") && rd("<=") == Sym("<=") && rd("a#") == Sym("a#")
-        @test rd(":a.b/c") === k("a.b", "c")
-        @test rd(":a") !== rd("a") && rd(":a") != Sym("a")
-        @test err(":") isa ReaderError
-        @test err("::a") isa ReaderError
-        @test err(":a/") isa ReaderError
-        @test err("a/") isa ReaderError
-        @test rd("nilx") == Sym("nilx") && rd("trueish") == Sym("trueish")
-    end
-
-    @testset "strings" begin
-        @test rd("\"\"") == ""
-        @test rd("\"; nao e comentario\"") == "; nao e comentario"
-        @test rd("\"( [ {\"") == "( [ {"
-        @test rd("\"\\r\\b\\f\"") == "\r\b\f"
-        @test rd("\"\\u00e9\\u03bb\"") == "éλ"
-        @test rd("\"é→λ\"") == "é→λ"
-        @test err("\"\\u12\"") isa ReaderError
-        @test err("\"\\uzzzz\"") isa ReaderError
-        @test err("\"abc\\") isa ReaderError
-        e = err("(1\n \"abc")
-        @test (e.line, e.col) == (2, 2)
-    end
-
-    @testset "chars" begin
-        for (s, c) in ["\\tab" => '\t', "\\return" => '\r', "\\backspace" => '\b',
-                       "\\formfeed" => '\f', "\\\\" => '\\', "\\\"" => '"',
-                       "\\;" => ';', "\\," => ',', "\\é" => 'é', "\\u03bb" => 'λ']
-            @test rd(s) == c
+@testset "reader (bordas)" begin
+    @testset "EOF em cada contexto" begin
+        for s in ["(", "(a", "{:a", "{:a 1", "#(", "#(1", "\"abc", "\"a\\", "#|", "#| a",
+                  "#| a #| b |#", "#\\", "#'", "'", "`", ",", ",@", "#c(1 2", "#2A", "#2A((1 2)"]
+            @test_throws ReaderError rse(s)
         end
-        @test rd("[\\a,\\b]") == vector('a', 'b')
-        @test rd("\\[") == '[' && rd("\\{") == '{'
-        @test err("\\") isa ReaderError
-        @test err("\\u12") isa ReaderError
-        @test err("\\spaces") isa ReaderError
+        @test_throws ReaderError rse("")
+        @test_throws ReaderError rse("   ; só comentário\n")
+        @test_throws ReaderError rse("#| só bloco |#")
+        @test rse("";  eof_error=false, eof_value=:eof) === :eof
+        @test rse("#| x |#"; eof_error=false, eof_value=:eof) === :eof
+        @test read_all("") == []
+        @test read_all("  ; só\n") == []
+        @test read_all("a b #|x|# c ; d\n e") == [:a, :b, :c, :e]
     end
 
-    @testset "colecoes" begin
-        @test rd("[]") == vector() && rd("{}") == hashmap() && rd("#{}") == hashset()
-        @test rd("(a)(b)") == list(Sym("a"))
-        @test read_all("(a)(b)[c]") == Any[list(Sym("a")), list(Sym("b")), vector(Sym("c"))]
-        @test rd("[1[2]3]") == vector(1, vector(2), 3)
-        @test rd("[[[[]]]]") == vector(vector(vector(vector())))
-        @test rd(",,[,1,,2,],") == vector(1, 2)
-        @test rd("{[1] 2, (3) 4}") == hashmap(vector(1), 2, list(3), 4)
-        # ordem de inserção preservada
-        @test print_str(rd("{:b 1 :a 2 :c 3}")) == "{:b 1, :a 2, :c 3}"
-        @test print_str(rd("#{3 1 2}")) == "#{3 1 2}"
-        # [1] e (1) são chaves iguais
-        @test err("{[1] 1 (1) 2}") isa ReaderError
-        @test err("#{[1] (1)}") isa ReaderError
-        @test err("{nil 1 nil 2}") isa ReaderError
-        @test_broken err("{1 1 1.0 2}") === nothing    # Clojure: 1 e 1.0 são chaves distintas; aqui isequal(1,1.0)
-        @test err("{:a 1 :b}") isa ReaderError
+    @testset "posições de erro" begin
+        @test errpos("(a") == (1, 1)               # onde a lista abriu
+        @test errpos("(a\n\n  b") == (1, 1)
+        @test errpos("\n\n  (a") == (3, 3)
+        @test errpos("\"abc") == (1, 1)
+        @test errpos("  \"abc") == (1, 3)
+        @test errpos("#| a") == (1, 1)
+        @test errpos("{:a 1") == (1, 1)
+        @test errpos("{1 2 3}") == (1, 1)
+        @test errpos("a\n )") === nothing           # lê só `a`
+        @test errpos(" )") == (1, 2)
+        @test errpos("\n}") == (2, 1)
+        @test errpos("]") == (1, 1)
+        @test errpos("(a [b])") == (1, 4)
+        e = try rse("(a\n  (b"); catch e; e end
+        @test e isa ReaderError && (e.line, e.col) == (2, 3)   # a lista interna
+        @test occursin("linha 2", sprint(showerror, e))
+        # linha/coluna atravessam a quebra de linha em comentários e strings
+        @test errpos("; c\n\"abc") == (2, 1)
+        @test errpos("\"a\nb\" )") === nothing
     end
 
-    @testset "descarte" begin
-        @test read_all("#_a") == Any[]
-        @test read_all("#_ #_ a b c") == Any[Sym("c")]
-        @test rd("[#_a]") == vector()
-        @test rd("{:a #_x 1}") == hashmap(k("a"), 1)
-        @test rd("#_ (a (b) c) d") == Sym("d")
-        @test err("#_") isa ReaderError
-        @test err("(a #_)") isa ReaderError
-        @test err("[#_ ]") isa ReaderError
-        @test print_str(rd("'#_a b")) == "(quote b)"
+    @testset "Unicode e emoji" begin
+        @test rse("😀") === :😀
+        @test rse("(😀 x)") == Le(:😀, :x)
+        @test rse("αβγ:δ") == Expr(:., :αβγ, QuoteNode(:δ))
+        @test rse("x₁") === :x₁
+        @test rse("日本語") === :日本語
+        @test rse("\"😀é\"") == "😀é"
+        @test rse("#\\😀") === '😀'
+        @test rse("#\\é") === 'é'
+        @test rse("#\\u00e9") === 'é'
+        @test rse("#\\U1F600") === '😀'
+        @test rse("\"\\u00e9\"") == "é"
+        @test rse("(α β)\n(γ") == Le(:α, :β)
+        @test errpos("(α\n(β\n😀") == (2, 1)   # a lista interna
+        @test rse("∑") === :∑
+        @test rse("Σ") !== rse("σ")                  # case-sensitive em Unicode
     end
 
-    @testset "comentarios" begin
-        @test rd("(a ; x ) \n b)") == list(Sym("a"), Sym("b"))
-        @test rd("[1 ;; dois\n 2]") == vector(1, 2)
-        @test err("(a ; fecha?)") isa ReaderError
-        @test rd("a;b") == Sym("a")
+    @testset "#nA irregular e bordas" begin
+        @test rse("#2A((1 2 3)(4 5 6))") == [1 2 3; 4 5 6]
+        @test size(rse("#2A((1 2 3)(4 5 6))")) == (2, 3)
+        @test rse("#2A((1 2) #(3 4))") == [1 2; 3 4]
+        @test rse("#1A(1 2 3)") == Any[1, 2, 3]
+        @test size(rse("#3A(((1 2)(3 4))((5 6)(7 8)))")) == (2, 2, 2)
+        @test rse("#3A(((1 2)(3 4))((5 6)(7 8)))")[2, 1, 2] == 6
+        @test size(rse("#2A()")) == (0, 0)
+        @test size(rse("#2A(())")) == (1, 0)
+        @test_throws ReaderError rse("#2A((1 2)(3))")           # linhas desiguais
+        @test_throws ReaderError rse("#2A((1)(2 3))")
+        @test_throws ReaderError rse("#2A(1 2)")                # falta um nível
+        @test_throws ReaderError rse("#2A((1 2) 3)")
+        @test_throws ReaderError rse("#2A")
+        @test_throws ReaderError rse("#2A x")
+        @test_throws ReaderError rse("#0A(1)")
+        @test_throws ReaderError rse("#2")
+        @test_throws ReaderError rse("#5B(1)")
+        @test_throws ReaderError rse("#3A((1 2)(3 4))")         # poucos níveis
+        @test errpos("#2A((1 2)(3))") == (1, 1)
     end
 
-    @testset "reader macros" begin
-        @test print_str(rd("~a")) == "(clojure.core/unquote a)"
-        @test print_str(rd("~ @a")) == "(clojure.core/unquote (clojure.core/deref a))"
-        @test print_str(rd("~@ a")) == "(clojure.core/unquote-splicing a)"
-        @test print_str(rd("'()")) == "(quote ())"
-        @test print_str(rd("'[1 2]")) == "(quote [1 2])"
-        @test print_str(rd("@@a")) == "(clojure.core/deref (clojure.core/deref a))"
-        @test print_str(rd("#'a/b")) == "(var a/b)"
-        @test print_str(rd("`(a ~@b)")) == "(syntax-quote (a (clojure.core/unquote-splicing b)))"
-        @test print_str(rd("' a")) == "(quote a)"
-        @test err("~") isa ReaderError
-        @test err("@") isa ReaderError
-        @test err("`") isa ReaderError
-        @test err("#'") isa ReaderError
-        @test err("(')") isa ReaderError
+    @testset "tokens ambíguos" begin
+        @test rse("1e") === Symbol("1e")
+        @test rse("1e5") === 1.0e5
+        @test rse(".5") === 0.5
+        @test rse("+.5") === 0.5
+        @test rse("-.5") === -0.5
+        @test rse("1.") === 1.0
+        @test rse("1.e3") === 1000.0
+        @test rse("1f0") === 1.0f0
+        @test rse("1f") === Symbol("1f")
+        @test rse("-.") === Symbol("-.")
+        @test rse("+") === :+
+        @test rse("1/2") === Symbol("1/2")
+        @test rse("0x10") === Symbol("0x10")
+        @test rse("1_000") === Symbol("1_000")
+        @test rse("9223372036854775807") === typemax(Int)
+        @test rse("9223372036854775808") == big"9223372036854775808"
+        @test rse("-9223372036854775808") === typemin(Int)
+        @test rse("#xFFFFFFFFFFFFFFFFFF") == big"4722366482869645213695"
+        @test rse("NaN") === :NaN
+        @test rse("Inf") === :Inf
+        @test_throws ReaderError rse("1e400")                  # overflow não pode vazar ArgumentError
+        @test_throws ReaderError rse("a:b:")
+        @test_throws ReaderError rse(":")
+        @test_throws ReaderError rse("::T:")
+        @test_throws ReaderError rse("x::y::z")
+        @test_throws ReaderError rse("x:::T")
+        @test_throws ReaderError rse("x::")
+        @test rse("::") === Symbol("::")
+        @test rse("a:b") == Expr(:., :a, QuoteNode(:b))
+        @test rse("(a . b)") == Le(:a, :., :b)
     end
 
-    @testset "metadados" begin
-        m = rd("^{:a 1} ^:b ^String x")
-        @test m isa WithMeta && m.form == Sym("x")
-        @test m.meta == hashmap(k("a"), 1, k("b"), true, k("tag"), Sym("String"))
-        @test rd("^\"S\" x").meta == hashmap(k("tag"), "S")
-        @test rd("^:a (f)").form == list(Sym("f"))
-        @test rd("^:a #{1}").form == hashset(1)
-        @test rd("[^:a x y]").items[1] isa WithMeta
-        @test err("^1 x") isa ReaderError
-        @test err("^:a 1") isa ReaderError
-        @test err("^:a \"s\"") isa ReaderError
-        @test err("^:a") isa ReaderError
-        @test err("^") isa ReaderError
-    end
-
-    @testset "delimitadores e dispatch" begin
-        for s in ["(", "[", "{", "#{", "(a [b", "{:a (1"]
-            @test err(s) isa ReaderError
-        end
-        for s in [")", "]", "}", "(]", "[)", "{)", "#{]", "(a))"]
-            @test err(s) isa ReaderError
-        end
-        @test err("#") isa ReaderError
-        @test err("#(+ 1 %)") isa ReaderError
-        @test err("#\"re\"") isa ReaderError
-        @test err("#inst \"x\"") isa ReaderError
-    end
-
-    @testset "posicao" begin
-        e = err("(a\n  b\n  ]")
-        @test (e.line, e.col) == (3, 3)
-        e = err("a\n\n   )")
-        @test (e.line, e.col) == (3, 4)
-        e = err("[1 2\n 3")
-        @test (e.line, e.col) == (1, 1)
-        e = err("  (a")
-        @test (e.line, e.col) == (1, 3)
-        e = err("{:a 1\n :b}")
-        @test e isa ReaderError && e.line >= 1 && e.col >= 1
-        e = err("1\n2\n1x")
-        @test e.line == 3
-        e = err("(do\n  (f 1 2\n  (g)")
-        @test (e.line, e.col) == (2, 3)
-        @test occursin("coluna", sprint(showerror, e))
-    end
-
-    @testset "stream" begin
-        io = IOBuffer("")
-        @test read_form(io; eof_error=false) === nothing
-        @test_throws ReaderError read_form(io)
-        io = IOBuffer("a ; fim")
-        @test read_form(io) == Sym("a")
-        @test read_form(io; eof_error=false, eof_value=:eof) === :eof
-        io = IOBuffer("#_a #_b")
-        @test read_form(io; eof_error=false, eof_value=:eof) === :eof
-        @test read_string("1 2 3") == 1    # só a primeira forma
-        @test_throws ReaderError read_string("   ")
-        @test read_string(" "; eof_error=false, eof_value=0) == 0
-        io = IOBuffer("(a)(b)")
-        @test read_form(io) == list(Sym("a")) && read_form(io) == list(Sym("b"))
-    end
-end
-
-@testset "round-trip print/read" begin
-    k = keyword
-    rt(x) = read_string(print_str(x))
-    stable(x) = (y = rt(x); y == x && print_str(y) == print_str(x))
-
-    values = Any[
-        nothing, true, false, 0, -1, 42, typemax(Int), typemin(Int),
-        big"123456789012345678901234567890", 1.5, -0.25, 1.0, 1e20, 1e-7, 123456.789,
-        Inf, -Inf,
-        "", "abc", "a\"b", "a\\b", "l1\nl2", "tab\there", "cr\r", "\b\f", "; ( ) [ ]", "é→λ",
-        'a', ' ', '\n', '\t', '\r', '(', ')', '[', ']', '{', '}', '"', '\\', ';', ',', 'λ',
-        Sym("a"), Sym("a", "b"), Sym("/"), Sym("-"), Sym("a.b/c-d?"), Sym("é"),
-        k("a"), k("a", "b"), k("a.b", "c"),
-        list(), vector(), hashmap(), hashset(),
-        list(1, 2, 3), vector(1, vector(2, list(3))), list(list(), vector(), nothing),
-        hashmap(k("a"), 1, k("b"), vector(2)),
-        hashmap(vector(1, 2), "v", "s", hashset(1)),
-        hashset(1, "a", k("b"), vector()),
-        hashmap(1, hashmap(2, hashmap(3, hashset(4)))),
-        vector('(', ')', '[', ']', '{', '}', '"'),
-        list(Sym("quote"), Sym("x")),
-        vector("a b", ' ', Sym("a"), "c"),
-    ]
-    @testset "valor $(print_str(v))" for v in values
-        @test stable(v)
-    end
-
-    @testset "NaN" begin
-        @test isnan(rt(NaN)) && print_str(rt(NaN)) == "##NaN"
-    end
-
-    @testset "tipos preservados" begin
-        @test rt(1) === 1 && rt(1.0) === 1.0 && rt(typemax(Int)) === typemax(Int)
-        @test rt(-0.0) === -0.0
-        @test rt(big"123456789012345678901234567890") isa BigInt
-        @test rt('a') isa Char && rt("a") isa String
-        @test rt(Sym("a")) isa Sym && rt(k("a")) isa Keyword
-        @test rt(list(1)) isa PList && rt(vector(1)) isa PVector
-        @test rt(hashmap()) isa PMap && rt(hashset()) isa PSet
-        @test rt(true) === true && rt(nothing) === nothing
-    end
-
-    @testset "lista vs vetor mantém o delimitador" begin
-        @test print_str(rt(list(1))) == "(1)" && print_str(rt(vector(1))) == "[1]"
-    end
-
-    @testset "metadados" begin
-        x = read_string("^{:a 1} foo")
-        @test rt(x) == x && rt(x) isa WithMeta
-        x = read_string("^:private [1 2]")
-        @test rt(x) == x
-    end
-
-    @testset "texto -> forma -> texto estável" begin
-        srcs = ["(def x 1)", "[1 2 3]", "{:a 1, :b [2 3]}", "#{1 2}",
-                "(fn [x] (if (< x 0) (- x) x))", "\"a\\nb\"", "\\newline",
-                "'(a b)", "`(f ~x ~@y)", "@a", "#'v", "[nil true false]",
-                "(a [b {:c #{d}}] \"s\")", "{}", "()", "[]", "#{}"]
-        for s in srcs
-            once = print_str(read_string(s))
-            @test print_str(read_string(once)) == once
-            @test read_string(once) == read_string(s)
-        end
-        @test print_str(read_string("[1,2 ,3]")) == "[1 2 3]"
-        @test print_str(read_string("{:a 1 :b 2}")) == "{:a 1, :b 2}"
-    end
-
-    @testset "varias formas" begin
-        forms = read_all("(a) [b] {:c 1} #{d} \"e\" \\f :g 1 2.5 nil")
-        text = join(print_str.(forms), "\n")
-        @test read_all(text) == forms
+    @testset "delimitadores e átomos adjacentes" begin
+        @test rse("(a)b") == Le(:a)
+        @test read_all("(a)b") == [Le(:a), :b]
+        @test read_all("a\"b\"") == [:a, "b"]
+        @test read_all("'a'b") == [Expr(:quote, :a), Expr(:quote, :b)]
+        @test read_all("a;c\nb") == [:a, :b]
+        @test read_all("(a;c\nb)") == [Le(:a, :b)]
+        @test read_all("{:a 1}{:b 2}") == [Dict{Any,Any}(QuoteNode(:a) => 1), Dict{Any,Any}(QuoteNode(:b) => 2)]
+        @test rse("{}") == Dict{Any,Any}()
+        @test rse("{:a 1 :a 2}")[QuoteNode(:a)] == 2         # última vence
+        @test rse("{1 {2 3}}")[1] == Dict{Any,Any}(2 => 3)
+        @test rse("(#| c |# a #| d |#)") == Le(:a)
+        @test rse("#| a #| b |# c |# x") === :x
+        @test rse("#|a|##|b|# 5") === 5
+        @test rse("#| ; não é linha |# 1") === 1
+        @test rse("#| \" |# 1") === 1                       # aspas dentro de bloco
+        @test rse("(a #| ) |# b)") == Le(:a, :b)
+        @test rse("#\\Space)") === ' '
+        @test rse("#\\)") === ')'
+        @test rse("#\\;") === ';'
+        @test rse("#\\ ") === ' '
+        @test_throws ReaderError rse("#\\uZZZZ")
+        @test_throws ReaderError rse("#\\Foo")
+        @test_throws ReaderError rse("\"\\x\"")
+        @test_throws ReaderError rse("\"\\u12\"")
+        @test_throws ReaderError rse("\"\\uZZZZ\"")
+        @test_throws ReaderError rse("#c(1 2 3)")
+        @test_throws ReaderError rse("#c(1 (2))")
+        @test rse("#C(1 2)") === Complex(1, 2)
+        @test_throws ReaderError rse("#{1}")
+        @test_throws ReaderError rse("#_ x")
+        @test_throws ReaderError rse("#?(:clj 1)")
+        @test_throws ReaderError rse("#+sbcl x")
+        @test_throws ReaderError rse("#.x")
+        @test_throws ReaderError rse("#")
     end
 end

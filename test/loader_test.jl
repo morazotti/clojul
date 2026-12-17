@@ -1,46 +1,67 @@
-using Clojul
+using Test
+using Lia
 
-@testset "loader: extensões .cljl/.cljc/.clj" begin
+@testset "loader: find_source (.lisp)" begin
     mktempdir() do d
         mkpath(joinpath(d, "foo"))
-        for f in ["foo/a.clj", "foo/a.cljc", "foo/a.cljl", "foo/b.cljc", "foo/c.clj", "foo/bar_baz.cljl"]
-            write(joinpath(d, f), "(def x 1)\n")
+        for f in ["foo/a.lisp", "foo/b.txt"]
+            write(joinpath(d, f), "(+ 1 2)\n")
         end
-        @test Clojul.find_source("foo/a"; dirs=[d]) == joinpath(d, "foo/a.cljl")
-        @test Clojul.find_source("foo/b"; dirs=[d]) == joinpath(d, "foo/b.cljc")
-        @test Clojul.find_source("foo/c"; dirs=[d]) == joinpath(d, "foo/c.clj")
-        @test Clojul.find_source("foo/c.clj"; dirs=[d]) == joinpath(d, "foo/c.clj")
-        @test Clojul.find_source("foo/nada"; dirs=[d]) === nothing
-        @test Clojul.find_ns_source(Sym("foo.bar-baz"); dirs=[d]) == joinpath(d, "foo/bar_baz.cljl")
-        @test Clojul.is_legacy_source("x.clj") && !Clojul.is_legacy_source("x.cljl")
+        @test find_source("foo/a"; dirs=[d]) == joinpath(d, "foo/a.lisp")
+        @test find_source("foo/a.lisp"; dirs=[d]) == joinpath(d, "foo/a.lisp")
+        @test find_source("foo/b"; dirs=[d]) === nothing
+        @test find_source("foo/b.txt"; dirs=[d]) === nothing   # só .lisp
+        @test find_source("foo/nada"; dirs=[d]) === nothing
     end
 end
 
-@testset "reader conditionals #?" begin
-    reset_namespaces!()
-    @test eval_string("#?(:cljl 1 :default 2)") == 1
-    @test eval_string("#?(:clj 1 :default 2)") == 2
-    @test eval_string("#?(:cljs 1 :clj 2 :cljl 3)") == 3
-    @test eval_string("[1 #?(:cljs 2) 3]") == vector(1, 3)
-    @test_throws ReaderError read_string("#?(:cljl)")
-    @test_throws ReaderError read_string("#?[:cljl 1]")
-    @test_throws ReaderError read_string("#?(1 2)")
+@testset "loader: uma forma de topo por vez (World Age)" begin
+    env = new_env()
+    # defmacro e defun usados nas formas seguintes, no mesmo texto
+    src = """
+    (defmacro twice (x) `(progn ,x ,x))
+    (defvar n 0)
+    (defun bump () (twice (setf n (+ n 1))) n)
+    (bump)
+    """
+    @test load_string(src, env) == 2
+    @test load_string("(defun f (x) (* x 2)) (f (f 5))", env) == 20
+    @test load_string("", env) === nothing
+    @test load_string("; só comentário\n#| bloco |#", env) === nothing
+    # a forma boa é avaliada mesmo se uma posterior não pode ser lida
+    env2 = new_env()
+    @test_throws ReaderError load_string("(defvar k 7) (", env2)
+    @test load_string("k", env2) == 7
 end
 
-@testset "CLI: aviso para .clj" begin
+@testset "loader: load_file" begin
     mktempdir() do d
-        for (n, warns) in ["a.cljl" => false, "a.cljc" => false, "a.clj" => true]
-            p = joinpath(d, n); write(p, "(println 1)\n")
-            ef = joinpath(d, "err.txt")
-            rc = open(ef, "w") do io
-                redirect_stdout(Base.DevNull()) do
-                    redirect_stderr(io) do
-                        Clojul.main([p])
-                    end
-                end
-            end
-            @test rc == 0
-            @test occursin("legada", read(ef, String)) == warns
-        end
+        f(n, s) = (p = joinpath(d, n); write(p, s); p)
+        env = new_env()
+        @test load_file(f("ok.lisp", "(defmacro m (x) x)\n(defun g () (m 4))\n(defvar r (g))\n"), env)
+        @test load_string("r", env) == 4
+        @test load_file(f("vazio.lisp", ""), env)
+        @test load_file(f("crlf.lisp", "(defvar w\r\n 5)\r\n"), env)
+        @test load_file(f("com.lisp", "; só comentário\n"), env)
+
+        err = IOBuffer()
+        @test !load_file(joinpath(d, "nao-existe.lisp"), env; err)
+        @test occursin("não encontrado", String(take!(err)))
+
+        # erro de execução: arquivo:linha da forma; para na primeira falha
+        p = f("e.lisp", "\n; c\n(defvar a1 1)\n\n(foo-indefinida)\n(defvar b1 2)\n")
+        @test !load_file(p, env; err)
+        @test occursin("e.lisp:5: ", String(take!(err)))
+        @test !Base.invokelatest(isdefined, env.mod, :b1)
+
+        # erro de compilação
+        @test !load_file(f("c.lisp", "(defun)\n"), env; err)
+        @test occursin("c.lisp:1: Erro de compilação", String(take!(err)))
+
+        # erro de leitura: arquivo:linha:coluna; o que veio antes foi avaliado
+        p = f("r.lisp", "(defvar q1 1)\n(+ 1 2))\n")
+        @test !load_file(p, env; err)
+        @test occursin("r.lisp:2:", String(take!(err)))
+        @test Base.invokelatest(isdefined, env.mod, :q1)
     end
 end

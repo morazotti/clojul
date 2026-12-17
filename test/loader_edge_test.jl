@@ -1,61 +1,30 @@
-using Clojul
+using Test
+using Lia
 
-@testset "loader edge: busca e precedência" begin
-    mktempdir() do d2; mktempdir() do d1
-        write(joinpath(d1, "x.clj"), "1")
-        write(joinpath(d2, "x.cljl"), "1")
-        # primeiro diretório vence, mesmo com extensão menos prioritária
-        @test Clojul.find_source("x"; dirs=[d1, d2]) == joinpath(d1, "x.clj")
-        @test Clojul.find_source("x"; dirs=[d2, d1]) == joinpath(d2, "x.cljl")
-        @test Clojul.find_source("x"; dirs=String[]) === nothing
-        # extensão desconhecida não é fonte
-        write(joinpath(d1, "y.txt"), "1")
-        @test Clojul.find_source("y.txt"; dirs=[d1]) === nothing
-        # diretório com nome de fonte não conta
-        mkpath(joinpath(d1, "z.cljl"))
-        @test Clojul.find_source("z"; dirs=[d1]) === nothing
-    end end
-    @test Clojul.ns_path(Sym("a")) == "a"
-    @test Clojul.ns_path(Sym("a.b-c.d")) == "a/b_c/d"
-    @test Clojul.is_legacy_source("X.CLJ")
-    @test !Clojul.is_legacy_source("x.cljc")
-    @test !Clojul.is_legacy_source("x")
+@testset "loader (bordas): World Age" begin
+    env = new_env()
+    # macro definida por macro, usada por outra macro, na mesma carga
+    @test load_string("(defmacro a (x) `(+ ,x 1)) (defmacro b (x) `(a (a ,x))) (b 1)", env) == 3
+    # redefinir macro vale para as formas seguintes
+    @test load_string("(defmacro m1 () 1) (defmacro m1 () 2) (m1)", env) == 2
+    # referência adiante dentro de defun (resolvida na chamada)
+    @test load_string("(defun f () (g)) (defun g () 9) (f)", env) == 9
+    # macro que gera defun, e o uso logo depois
+    @test load_string("(defmacro mk (n) `(defun ,n () 5)) (mk five) (five)", env) == 5
+    # defmacro e uso dentro do mesmo progn
+    @test load_string("(progn (defmacro pm () 3) (pm))", env) == 3
+    @test load_string("(defvar v 1) (setf v 2) v", env) == 2
 end
 
-@testset "reader conditionals edge" begin
-    reset_namespaces!()
-    # primeiro ramo aplicável vence
-    @test eval_string("#?(:default 1 :cljl 2)") == 1
-    @test eval_string("#?(:cljl 1 :cljl 2)") == 1
-    # aninhado e em coleções
-    @test eval_string("[#?(:cljl 1) #?(:cljs 9) #?(:default 3)]") == vector(1, 3)
-    @test eval_string("#?(:cljl #?(:cljl 7 :default 8) :default 9)") == 7
-    @test eval_string("(+ 1 #?(:cljl 2 :default 3))") == 3
-    @test eval_string("(+ 1 #?(:cljs 2) 5)") == 6
-    @test eval_string("{:a #?(:cljl 1 :default 2)}") == eval_string("{:a 1}")
-    # sem ramo aplicável no topo: forma some
-    @test eval_string("#?(:clj 1) 42") == 42
-    # ramo não escolhido pode ter símbolos inexistentes
-    @test eval_string("#?(:cljl 1 :cljs (js/foo))") == 1
-    # erros
-    @test_throws ReaderError read_string("#?")
-    @test_throws ReaderError read_string("#?(:cljl 1")
-    @test_throws ReaderError read_string("#?(:cljl 1 :default)")
+@testset "loader (bordas): ambientes isolados" begin
+    e1 = new_env(); e2 = new_env()
+    load_string("(defvar iso 1)", e1)
+    @test load_string("iso", e1) == 1
+    @test_throws UndefVarError load_string("iso", e2)
 end
 
-@testset "CLI: .cljc com #? e código executado" begin
-    mktempdir() do d
-        p = joinpath(d, "c.cljc")
-        write(p, "(println #?(:cljl \"julia\" :default \"outro\"))\n")
-        out = joinpath(d, "out.txt")
-        rc = open(out, "w") do io
-            redirect_stdout(io) do
-                redirect_stderr(Base.DevNull()) do
-                    Clojul.main([p])
-                end
-            end
-        end
-        @test rc == 0
-        @test strip(read(out, String)) == "julia"
-    end
+@testset "REPL (bordas): Tab LaTeX" begin
+    @test Lia.latex_completions("\\alpha\\")[2] == "\\"       # nova barra começa outro token
+    @test Lia.latex_completions("\\alpha_1") == (String[], "\\alpha_1")
+    @test Lia.latex_completions("x\\_1") == (["₁"], "\\_1")
 end

@@ -1,6 +1,0 @@
-(defn fat [n] (if (<= n 1) 1 (* n (fat (- n 1)))))
-(println (fat 5))
-(println (fat 10))
-(defn fat-loop [n] (loop [acc 1 i n] (if (zero? i) acc (recur (* acc i) (dec i)))))
-(println (fat-loop 12))
-(println (reduce * (range 1 8)))

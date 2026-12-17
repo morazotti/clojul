@@ -1,4 +1,4 @@
-using Clojul
+using Lia
 
 @testset "namespace edge" begin
     @testset "persistência e redefinição" begin
