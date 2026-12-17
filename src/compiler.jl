@@ -34,6 +34,19 @@ Compilation environment: module where definitions are evaluated, defined
 macros (`defmacro`), declared globals (`defvar`/`defparameter`) and the
 visible lexical names.
 """
+# A visible `block`. `kind` is :label (@label/@goto) or :return (native return,
+# for the block of a defun/defmethod). `crossed` is set when a lambda sits
+# between the block and the code looking at it: return-from is then an error.
+struct BlockEntry
+    name::Any                  # Symbol, or nothing for the nil block
+    kind::Symbol
+    label::Symbol
+    var::Symbol
+    ret::Any                   # return type to assert on :return exits, or nothing
+    used::Base.RefValue{Bool}
+    crossed::Bool
+end
+
 struct CEnv
     mod::Module
     macros::Dict{Symbol,Any}
@@ -41,12 +54,17 @@ struct CEnv
     locals::Set{Symbol}
     ftypes::Dict{Symbol,Any}   # (declaim (ftype ...)): name -> (param types, return)
     opts::Dict{Symbol,Int}     # (declaim (optimize ...)): quality -> value
+    blocks::Vector{BlockEntry} # visible block names, innermost last
 end
 function new_env(mod::Module=Module())
     import_core!(mod)
-    CEnv(mod, Dict{Symbol,Any}(), Set{Symbol}(), Set{Symbol}(), Dict{Symbol,Any}(), Dict{Symbol,Int}())
+    CEnv(mod, Dict{Symbol,Any}(), Set{Symbol}(), Set{Symbol}(), Dict{Symbol,Any}(), Dict{Symbol,Int}(), BlockEntry[])
 end
-_bind(env::CEnv, names) = CEnv(env.mod, env.macros, env.globals, union(env.locals, names), env.ftypes, env.opts)
+_bind(env::CEnv, names) = CEnv(env.mod, env.macros, env.globals, union(env.locals, names), env.ftypes, env.opts, env.blocks)
+_with_blocks(env::CEnv, blocks) = CEnv(env.mod, env.macros, env.globals, env.locals, env.ftypes, env.opts, blocks)
+
+# Function boundary: the blocks outside it stay visible only to report the error.
+_cross(env::CEnv) = _with_blocks(env, [BlockEntry(b.name, b.kind, b.label, b.var, b.ret, b.used, true) for b in env.blocks])
 
 # ---- utilities ------------------------------------------------------------
 
@@ -282,7 +300,7 @@ end
 function _lambda(ll, body, env)
     decls, body = parse_declarations(body)
     params, names = _lambda_list(ll, env, decls)
-    Expr(:function, Expr(:tuple, params...), _body_or_nil(body, _bind(env, names)))
+    Expr(:function, Expr(:tuple, params...), _body_or_nil(body, _bind(_cross(env), names)))
 end
 _body_or_nil(forms, env) = isempty(forms) ? Expr(:block, nothing) : _body(forms, env)
 
@@ -426,8 +444,10 @@ _strip_doc(body) = length(body) > 1 && body[1] isa AbstractString ? body[2:end] 
     end
     params, names = _lambda_list(ll, e, decls)
     push!(e.globals, kebab_to_snake(name))
-    b = _body_or_nil(body, _bind(e, names))
-    ret !== nothing && _checks(e) && (b = Expr(:block, Expr(:(::), b, ret)))
+    chk = ret !== nothing && _checks(e) ? ret : nothing
+    fenv, _ = _push_block(_bind(_cross(e), names), name, :return, chk)
+    b = _body_or_nil(body, fenv)
+    chk === nothing || (b = Expr(:block, Expr(:(::), b, chk)))
     Expr(:function, Expr(:call, kebab_to_snake(name), params...), b)
 end
 
@@ -505,11 +525,12 @@ end
     push!(e.globals, kebab_to_snake(name))
     fname = kebab_to_snake(name)
     push!(_GENERICS, (e.mod, fname))
+    menv() = _push_block(_bind(_cross(e), names), name, :return, nothing)[1]
     isempty(eqls) &&
-        return Expr(:function, Expr(:call, fname, params...), _body_or_nil(body, _bind(e, names)))
+        return Expr(:function, Expr(:call, fname, params...), _body_or_nil(body, menv()))
     any(p -> p isa Symbol && startswith(String(p), "&"), ll.args) &&
         throw(CompileError("defmethod: (eql v) cannot be combined with &optional/&key/&rest"))
-    impl = Expr(:function, Expr(:tuple, params...), _body_or_nil(body, _bind(e, names)))
+    impl = Expr(:function, Expr(:tuple, params...), _body_or_nil(body, menv()))
     # params[i] is `x` or `x::T`; the dispatcher uses fresh names and the same type
     ptype(q) = q isa Expr && q.head === :(::) ? q.args[end] : :Any
     pos = Dict(eqls)
@@ -797,14 +818,77 @@ end
     Expr(:call, _R(@__MODULE__, :_import_julia), e.mod, path, QuoteNode(a[1]), QuoteNode(alias))
 end
 
+# ---- block / return-from ------------------------------------------------
+#
+# (block name ...) is `local r; r = body; @label L; r`; a return-from stores
+# the value in r and jumps to L. The block of a defun/defmethod uses a native
+# `return` instead, which keeps inference simple. return-from only sees blocks
+# of the same lexical body: a lambda in between is a CompileError.
+
+function _push_block(env::CEnv, name, kind, ret=nothing)
+    entry = BlockEntry(name, kind, gensym("block"), gensym("block_val"), ret, Ref(false), false)
+    _with_blocks(env, [env.blocks; entry]), entry
+end
+
+# The block is only emitted if some return-from used it.
+function _wrap_block(entry::BlockEntry, body)
+    entry.used[] || return body
+    Expr(:block, Expr(:local, entry.var), Expr(:(=), entry.var, body),
+         Expr(:symboliclabel, entry.label), entry.var)
+end
+
+# Implicit `block nil` of a loop: the loop returns nil unless a (return x) leaves it.
+function _nil_block(mk, env::CEnv)
+    benv, entry = _push_block(env, nothing, :label)
+    body = mk(benv)
+    entry.used[] || return body
+    _wrap_block(entry, Expr(:block, body, nothing))
+end
+
+function _return_from(name, val, env::CEnv)
+    i = findlast(b -> b.name === name, env.blocks)
+    i === nothing &&
+        throw(CompileError(name === nothing ? "return: no enclosing block nil" :
+                           "return-from: no block named $(print_str(name))"))
+    b = env.blocks[i]
+    b.crossed &&
+        throw(CompileError("return-from $(name === nothing ? "nil" : print_str(name)): " *
+                           "block is outside the enclosing lambda; return-from only works within the same body"))
+    b.used[] = true
+    v = compile_form(val, env)
+    if b.kind === :return
+        b.ret === nothing || (v = Expr(:(::), v, b.ret))
+        return Expr(:return, v)
+    end
+    Expr(:block, Expr(:(=), b.var, v), Expr(:symbolicgoto, b.label))
+end
+
+@special "block" a e begin
+    _arity("block", a, 1, typemax(Int))
+    name = a[1]
+    name === nothing || name isa Symbol || throw(CompileError("block: invalid name $(print_str(name))"))
+    benv, entry = _push_block(e, name, :label)
+    _wrap_block(entry, _body_or_nil(a[2:end], benv))
+end
+@special "return-from" a e begin
+    _arity("return-from", a, 1, 2)
+    name = a[1]
+    name === nothing || name isa Symbol || throw(CompileError("return-from: invalid name $(print_str(name))"))
+    _return_from(name, length(a) == 2 ? a[2] : nothing, e)
+end
+@special "return" a e (_arity("return", a, 0, 1); _return_from(nothing, isempty(a) ? nothing : a[1], e))
+
 @special "dotimes" a e begin
     _arity("dotimes", a, 1, typemax(Int))
     spec = a[1]
     _islist(spec) && length(spec.args) in (2, 3) && spec.args[1] isa Symbol ||
         throw(CompileError("dotimes: (var n) expected"))
     v = kebab_to_snake(spec.args[1])
-    Expr(:for, Expr(:(=), v, Expr(:call, :(:), 0, Expr(:call, :-, compile_form(spec.args[2], e), 1))),
-         _body_or_nil(a[2:end], _bind(e, [v])))
+    n = compile_form(spec.args[2], e)
+    _nil_block(e) do be
+        Expr(:for, Expr(:(=), v, Expr(:call, :(:), 0, Expr(:call, :-, n, 1))),
+             _body_or_nil(a[2:end], _bind(be, [v])))
+    end
 end
 @special "dolist" a e begin
     _arity("dolist", a, 1, typemax(Int))
@@ -812,7 +896,10 @@ end
     _islist(spec) && length(spec.args) in (2, 3) && spec.args[1] isa Symbol ||
         throw(CompileError("dolist: (var seq) expected"))
     v = kebab_to_snake(spec.args[1])
-    Expr(:for, Expr(:(=), v, Expr(:call, _R(@__MODULE__, :_seq), compile_form(spec.args[2], e))), _body_or_nil(a[2:end], _bind(e, [v])))
+    seq = compile_form(spec.args[2], e)
+    _nil_block(e) do be
+        Expr(:for, Expr(:(=), v, Expr(:call, _R(@__MODULE__, :_seq), seq)), _body_or_nil(a[2:end], _bind(be, [v])))
+    end
 end
 
 @special "apply" a e begin
