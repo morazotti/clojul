@@ -12,6 +12,7 @@ using Lia
     include("compiler_edge_test.jl")
     include("compiler_names_test.jl")
     include("small_forms_test.jl")
+    include("setf_user_test.jl")
     include("types_test.jl")
     include("types_edge_test.jl")
     include("defstruct_test.jl")

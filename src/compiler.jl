@@ -413,9 +413,41 @@ end
 
 _strip_doc(body) = length(body) > 1 && body[1] isa AbstractString ? body[2:end] : body
 
+# User setf writers per module: accessor (snake) -> (function, new value first?).
+# `(defsetf acc upd)` calls `(upd args... new)`; `(defun (setf acc) (new args...))`
+# defines a function with the new value first.
+const _SETFS = Dict{Tuple{Module,Symbol},Tuple{Symbol,Bool}}()
+
+_setf_fname(acc::Symbol) = Symbol("(setf ", kebab_to_snake(acc), ")")
+
+@special "defsetf" a e begin
+    _arity("defsetf", a, 2, 2)
+    (a[1] isa Symbol && a[2] isa Symbol) ||
+        throw(CompileError("defsetf: only the short form (defsetf accessor updater) is supported; " *
+                           "for more, define (defun (setf accessor) (new-value args...) ...)"))
+    _SETFS[(e.mod, kebab_to_snake(a[1]))] = (kebab_to_snake(a[2]), false)
+    QuoteNode(a[1])
+end
+
+@special "define-setf-expander" a e throw(CompileError(
+    "define-setf-expander is not supported; use (defsetf accessor updater) or " *
+    "(defun (setf accessor) (new-value args...) ...)"))
+
 @special "defun" a e begin
     _arity("defun", a, 2, typemax(Int))
     name = a[1]
+    if _islist(name) && length(name.args) == 2 && name.args[1] === :setf && name.args[2] isa Symbol
+        acc = name.args[2]
+        ll = a[2]
+        _islist(ll) && !isempty(ll.args) ||
+            throw(CompileError("defun (setf $acc): the parameter list needs at least the new value"))
+        fname = _setf_fname(acc)
+        _SETFS[(e.mod, kebab_to_snake(acc))] = (fname, true)
+        decls, body = parse_declarations(_strip_doc(a[3:end]))
+        params, names = _lambda_list(ll, e, decls)
+        return Expr(:block, Expr(:function, Expr(:call, fname, params...), _body_or_nil(body, _bind(e, names))),
+                    QuoteNode(Symbol("(setf ", acc, ")")))
+    end
     name isa Symbol || throw(CompileError("defun: invalid name $(print_str(name))"))
     decls, body = parse_declarations(_strip_doc(a[3:end]))
     ll = a[2]
@@ -695,7 +727,13 @@ function _setf1(place, val, e)
         return s in e.globals && !(s in e.locals) ? Expr(:block, Expr(:global, s), asg) : asg
     elseif _islist(place) && _head(place) isa Symbol
         h, args = place.args[1], place.args[2:end]
-        if h === :aref
+        if haskey(_SETFS, (e.mod, kebab_to_snake(h)))
+            fn, first = _SETFS[(e.mod, kebab_to_snake(h))]
+            t = _gensym("setf_val")
+            cargs = Any[compile_form(x, e) for x in args]
+            call = Expr(:call, fn, (first ? [t; cargs] : [cargs; t])...)
+            return Expr(:let, Expr(:block, Expr(:(=), t, v)), Expr(:block, call, t))
+        elseif h === :aref
             isempty(args) && throw(CompileError("(setf (aref ...)): missing arguments"))
             return Expr(:(=), Expr(:ref, (compile_form(x, e) for x in args)...), v)
         elseif haskey(STRUCT_ACCESSORS, kebab_to_snake(h)) && length(args) == 1
@@ -717,6 +755,15 @@ function _setf(a, e)
     length(forms) == 1 ? forms[1] : Expr(:block, forms...)
 end
 @special "setf" a e _setf(a, e)
+
+# (incf place [delta]) / (decf place [delta]): `place` subforms are evaluated twice.
+function _incf(who, op, a, e)
+    _arity(who, a, 1, 2)
+    delta = length(a) == 2 ? a[2] : 1
+    _setf1(a[1], Expr(:list, op, a[1], delta), e)
+end
+@special "incf" a e _incf("incf", :+, a, e)
+@special "decf" a e _incf("decf", :-, a, e)
 @special "setq" a e _setf(a, e)
 
 # (julia-type spec): the Julia type of a CL specifier, as a value.
