@@ -2,7 +2,10 @@ using Test
 
 # install.sh: instala num prefixo temporário a partir do checkout local
 # (--repo), roda de fora do checkout, reinstala e desinstala.
+# O Pkg.test define JULIA_LOAD_PATH/JULIA_PROJECT para o sandbox; o lia
+# instalado deve rodar com o ambiente limpo, como fora do teste.
 @testset "install.sh" begin
+  withenv("JULIA_LOAD_PATH" => nothing, "JULIA_PROJECT" => nothing) do
     root = dirname(@__DIR__)
     script = joinpath(root, "install.sh")
     mktempdir() do tmp
@@ -54,4 +57,5 @@ using Test
         @test !success(pipeline(setenv(`bash $script --prefix $tmp/x --repo $root`, merge(Dict(ENV), Dict("LIA_MIN_JULIA" => "99.0"))); stdout = devnull, stderr = devnull))
         @test !ispath(joinpath(tmp, "x", "bin", "lia"))
     end
+  end
 end

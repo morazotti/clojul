@@ -6,6 +6,9 @@
 # Variáveis equivalentes: LIA_PREFIX, LIA_REPO, LIA_REF, LIA_MIN_JULIA.
 set -euo pipefail
 
+# Um ambiente Julia herdado (ex.: de Pkg.test) não deve vazar para o julia filho.
+unset JULIA_PROJECT JULIA_LOAD_PATH
+
 prefix="${LIA_PREFIX:-$HOME/.local}"
 repo="${LIA_REPO:-git@github.com:morazotti/lia.jl.git}"
 ref="${LIA_REF:-}"
