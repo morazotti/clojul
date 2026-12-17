@@ -564,6 +564,77 @@ end
     julia_type(a[1])
 end
 
+# ---- carregar módulos Julia -------------------------------------------------
+
+"Erro ao carregar um módulo Julia (ausente, nome inválido)."
+struct ModuleLoadError <: Exception
+    name::Symbol
+end
+function Base.showerror(io::IO, e::ModuleLoadError)
+    print(io, "ModuleLoadError: módulo Julia não encontrado: ", e.name,
+          " (instale o pacote ou confira o nome)")
+end
+
+# Mod ou A.B -> Expr de caminho de módulo (sem kebab->snake: nomes de módulo são literais).
+function _modpath(name, form)
+    name isa Symbol || throw(CompileError("$form: nome de módulo esperado, veio $(print_str(name))"))
+    parts = split(String(name), '.')
+    all(!isempty, parts) || throw(CompileError("$form: nome de módulo inválido: $name"))
+    Symbol.(parts)
+end
+
+# Carrega `path` em `mod` via `import`; devolve o módulo.
+function _load_julia(mod::Module, path::Vector{Symbol}, name::Symbol)
+    try
+        Core.eval(mod, Expr(:import, Expr(:., path...)))
+    catch e
+        (e isa ArgumentError || e isa LoadError || e isa UndefVarError) && throw(ModuleLoadError(name))
+        rethrow()
+    end
+    m = foldl((acc, p) -> Base.invokelatest(getfield, acc, p), path[2:end]; init=Base.invokelatest(getfield, mod, path[1]))
+    m isa Module || throw(ModuleLoadError(name))
+    m
+end
+
+function _using_julia(mod::Module, path::Vector{Symbol}, name::Symbol, names)
+    _load_julia(mod, path, name)
+    Core.eval(mod, isempty(names) ? Expr(:using, Expr(:., path...)) :
+        Expr(:using, Expr(:(:), Expr(:., path...), (Expr(:., n) for n in names)...)))
+    nothing
+end
+
+function _import_julia(mod::Module, path::Vector{Symbol}, name::Symbol, alias)
+    m = _load_julia(mod, path, name)
+    alias === nothing || Core.eval(mod, Expr(:(=), alias, m))
+    m
+end
+
+# (using Mod) / (using Mod (a b)): traz os nomes exportados (ou só os listados) ao env.
+@special "using" a e begin
+    _arity("using", a, 1, 2)
+    path = _modpath(a[1], "using")
+    names = Symbol[]
+    if length(a) == 2
+        _islist(a[2]) || throw(CompileError("using: lista de nomes esperada, veio $(print_str(a[2]))"))
+        all(x -> x isa Symbol, a[2].args) || throw(CompileError("using: nomes devem ser símbolos"))
+        names = Symbol[kebab_to_snake(x) for x in a[2].args]
+    end
+    Expr(:call, _R(@__MODULE__, :_using_julia), e.mod, path, QuoteNode(a[1]), names)
+end
+
+# (import-julia Mod) / (import-julia Mod :as la): (la:norm v) resolve para Mod.norm.
+@special "import-julia" a e begin
+    _arity("import-julia", a, 1, 3)
+    path = _modpath(a[1], "import-julia")
+    alias = nothing
+    if length(a) > 1
+        length(a) == 3 && (a[2] === :as || a[2] == QuoteNode(:as)) && a[3] isa Symbol ||
+            throw(CompileError("import-julia: esperava (import-julia Mod :as alias)"))
+        alias = kebab_to_snake(a[3])
+    end
+    Expr(:call, _R(@__MODULE__, :_import_julia), e.mod, path, QuoteNode(a[1]), QuoteNode(alias))
+end
+
 @special "dotimes" a e begin
     _arity("dotimes", a, 1, typemax(Int))
     spec = a[1]
