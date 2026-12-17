@@ -113,10 +113,14 @@ and ignored. A `declare` anywhere else is a `CompileError`, as is a malformed on
 `(declaim (ftype (function (fixnum) double-float) f))` types the next `(defun f ...)`:
 required parameters get `::Int` (a `declare` in the body wins) and the body's value is
 asserted to be `Float64` (`TypeError` otherwise). A return type of `*` or `t` adds no
-assertion; `&optional`/`&key` types are ignored. `(declaim (optimize (safety 0)))`
-turns the return assertions and `the` checks off for later forms in the same env
-(`(safety 1)` turns them back on). Other `declaim` entries are accepted and ignored.
-Without declarations the emitted code is unchanged.
+assertion; `&optional`/`&key` types are ignored. The `ftype` only applies to
+`defun`s that come after it, and extra or missing types relative to the
+parameters are ignored silently. `(declaim (optimize (safety 0)))` turns the
+return assertions and `the` checks off for later forms in the same env
+(`(safety 1)` turns them back on); it does not remove the `::T` on parameters,
+and `(declare (optimize ...))` inside a body has no effect. Other `declaim`
+entries are accepted and ignored. Without declarations the emitted code is
+unchanged.
 
 | CL | Julia |
 |----|-------|
@@ -148,7 +152,7 @@ and uses `Any`.
 
 `declare` types are Julia annotations: `x::T` on a parameter dispatches and
 checks, on a local it converts on assignment. A wrong type at call time is
-Julia's `MethodError`. `declaim` and `ftype` are not supported yet.
+Julia's `MethodError`; a wrong return type under `declaim` `ftype` is a `TypeError`.
 
 ### setf
 
