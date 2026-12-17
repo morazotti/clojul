@@ -28,4 +28,5 @@ using Lia
     include("loader_edge_test.jl")
     include("repl_test.jl")
     include("repl_tty_test.jl")
+    include("install_test.jl")
 end
