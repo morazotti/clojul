@@ -35,6 +35,9 @@ const BUILTINS = Pair{String,Any}[
     "println" => (xs...) -> (println(join((x isa AbstractString ? x : print_str(x) for x in xs), " ")); nothing),
 ]
 
+# Valor inicial de *print-length* nos namespaces novos: nil, exceto no REPL.
+const DEFAULT_PRINT_LENGTH = Ref{Any}(nothing)
+
 function _install_builtins!(ns::Namespace)
     ns.env.mod[] = ns.mod
     env = ns.env
@@ -42,6 +45,10 @@ function _install_builtins!(ns::Namespace)
                    "macroexpand-1" => (f -> macroexpand_1(f, env));
                    "macroexpand" => (f -> macroexpand(f, env))]
         Core.eval(ns.mod, Expr(:global, Expr(:(=), Symbol(n), f)))
+        push!(ns.env.globals, Sym(n))
+    end
+    for (n, v) in ("*print-length*" => DEFAULT_PRINT_LENGTH[], "*print-level*" => nothing)
+        Core.eval(ns.mod, Expr(:global, Expr(:(=), Symbol(n), v)))
         push!(ns.env.globals, Sym(n))
     end
     _load_core_clj!(ns)
@@ -62,7 +69,7 @@ end
 "Namespace de nome `name`, criado (com os builtins) se ainda não existir."
 function create_ns(name::Sym)
     Base.get!(NAMESPACES, name) do
-        ns = Namespace(name, new_namespace(Symbol(print_str(name))), Env(; ns=name))
+        ns = Namespace(name, new_namespace(Symbol(_qname(name.ns, name.name))), Env(; ns=name))
         _install_builtins!(ns)
         ns
     end

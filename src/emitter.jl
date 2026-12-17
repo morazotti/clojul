@@ -49,6 +49,13 @@ function _emit(n::Def, tail)
     _done(Expr(:block, decl, QuoteNode(n.sym)), tail)
 end
 
+function _emit(n::SetVar, tail)
+    v = _tmp("set")
+    s = _gsym(n.sym)
+    _done(Expr(:block, Expr(:(=), v, _emit(n.value, nothing)),
+               Expr(:global, Expr(:(=), s, v)), v), tail)
+end
+
 function _emit(n::If, tail)
     test = Expr(:call, truthy, _emit(n.test, nothing))
     Expr(:if, test, _emit(n.then, tail), _emit(n.else_, tail))

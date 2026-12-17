@@ -27,6 +27,7 @@ struct Def <: Node
     init::Union{Nothing,Node}
     doc::Union{Nothing,String}
 end
+struct SetVar <: Node; sym::Sym; value::Node; end
 struct If <: Node; test::Node; then::Node; else_::Node; end
 struct Do <: Node; body::Vector{Node}; end
 struct Let <: Node
@@ -92,7 +93,7 @@ end
 
 _newbinding(env::Env, s::Sym) = Binding(s, (env.counter[] += 1))
 
-const SPECIAL_FORMS = Set(Sym.(["def", "fn", "let", "if", "do", "quote", "loop", "recur", "defmacro", "syntax-quote"]))
+const SPECIAL_FORMS = Set(Sym.(["def", "fn", "let", "if", "do", "quote", "loop", "recur", "defmacro", "syntax-quote", "set!"]))
 
 # ---- API --------------------------------------------------------------------
 
@@ -152,6 +153,7 @@ function _an(l::PList, env, tail)
         n == "fn" && return _an_fn(l, env)
         n == "def" && return _an_def(l, env)
         n == "defmacro" && return _an_defmacro(l, env)
+        n == "set!" && return _an_set(l, env)
         n == "syntax-quote" && return _an_syntax_quote(l, env)
         haskey(env.macros, head) && return _an(_expand_macro(env.macros[head], l), env, tail)
     end
@@ -351,6 +353,19 @@ function _an_def(l, env)
     delete!(env.macros, s) # um def do mesmo nome substitui a macro
     init = n >= 3 ? _an(l.items[end], _nt(env), false) : nothing
     Def(s, init, doc)
+end
+
+# (set! var valor): atribui a uma var global já definida; devolve o valor.
+function _an_set(l, env)
+    length(l) == 3 || throw(AnalyzerError("set! espera um símbolo e um valor"))
+    s = l.items[2]
+    s isa WithMeta && (s = s.form)
+    s isa Sym || throw(AnalyzerError("o primeiro argumento de set! deve ser um símbolo"))
+    haskey(env.locals, s) &&
+        throw(AnalyzerError("não é possível fazer set! de binding local: $(print_str(s))"))
+    s.ns !== nothing && s.ns == env.ns.name && (s = Sym(s.name))
+    s in env.globals || throw(AnalyzerError("não foi possível resolver o símbolo: $(print_str(s))"))
+    SetVar(s, _an(l.items[3], _nt(env), false))
 end
 
 # ---- Macros e syntax-quote --------------------------------------------------
