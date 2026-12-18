@@ -937,10 +937,10 @@ end
 # token in a local variable and leave it on every exit; while their body compiles its token is
 # here, so a return-from jumping out of them can leave those extents first (a goto cannot leave
 # a try/finally, so the forms use try/catch and the exits are explicit).
-const EXTENT_TOKENS = Symbol[]
+const EXTENT_TOKENS = Any[]   # a token Symbol, or the cleanup Expr of an unwind-protect
 
 _leave_extents(from::Int) =
-    Any[Expr(:call, _R(@__MODULE__, :_leave!), t) for t in reverse(EXTENT_TOKENS[from+1:end])]
+    Any[t isa Symbol ? Expr(:call, _R(@__MODULE__, :_leave!), t) : deepcopy(t) for t in reverse(EXTENT_TOKENS[from+1:end])]
 
 function _push_block(env::CEnv, name, kind, ret=nothing)
     entry = BlockEntry(name, kind, gensym("block"), gensym("block_val"), ret, Ref(false), false, length(EXTENT_TOKENS))

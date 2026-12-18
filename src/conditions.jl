@@ -355,7 +355,15 @@ end
 
 @special "unwind-protect" a e begin
     _arity("unwind-protect", a, 1, typemax(Int))
-    Expr(:try, compile_form(a[1], e), false, false, _body_or_nil(a[2:end], e))
+    # No try/finally (a goto cannot leave one): the cleanup runs on normal exit, in a catch that
+    # rethrows, and, copied by _return_from, before a return-from jumping out of the protected form.
+    cleanup = _body_or_nil(a[2:end], e)
+    push!(EXTENT_TOKENS, cleanup)
+    body = try compile_form(a[1], e) finally pop!(EXTENT_TOKENS) end
+    v, ev = _gensym("v"), _gensym("ex")
+    Expr(:block, Expr(:local, v),
+         Expr(:try, Expr(:(=), v, body), ev, Expr(:block, deepcopy(cleanup), Expr(:call, :rethrow))),
+         cleanup, v)
 end
 
 # (assert test [(places...)] ["fmt" args...]): the places are accepted and ignored
