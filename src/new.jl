@@ -14,7 +14,7 @@ end
 function new_main(args::AbstractVector{<:AbstractString})
     length(args) == 1 || (print(stderr, NEW_USAGE); return 2)
     name = args[1]
-    if !occursin(r"^[A-Za-z][A-Za-z0-9_-]*$", name)
+    if !occursin(r"^[A-Za-z][A-Za-z0-9_-]*\z", name)
         println(stderr, "lia new: invalid project name: ", repr(name),
                 " (letters, digits, - and _; must start with a letter)")
         return 2

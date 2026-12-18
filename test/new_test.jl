@@ -27,12 +27,13 @@ using Test
     mkdir(joinpath(tmp, "empty"))
     @test run_new("empty")[1] == 0                        # an empty directory is fine
     # invalid names and missing argument
-    for bad in ("1x", "a/b", "a b", ".x", "")
+    for bad in ("1x", "a/b", "a b", ".x", "", "foo2\n")
       code, err = run_new(bad)
       @test code == 2 && occursin("invalid project name", err)
     end
     @test run_new()[1] == 2
     @test run_new("a", "b")[1] == 2
     @test !ispath(joinpath(tmp, "a"))
+    @test !ispath(joinpath(tmp, "foo2\n"))
   end
 end
