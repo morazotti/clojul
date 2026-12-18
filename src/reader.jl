@@ -8,7 +8,7 @@
 # Sugar: 'x -> (quote x); `x -> (quasiquote x); ,x -> (unquote x);
 # ,@x -> (unquote_splice x), all as Expr. Comments: ; and #| |# (nestable).
 # # dispatch: #'f (read as f), #(...), #nA(...), #c(re im), #x #b #o, #\c.
-# Out of scope for v1: #+ #- #. #p.
+# Conditional reading: #+ expr form / #- expr form (see FEATURES). Out of scope: #. #p.
 
 struct ReaderError <: Exception
     msg::String
@@ -160,6 +160,59 @@ function _wrap_next!(r::PosReader, head)
     Expr(head, x)
 end
 
+# ---- features (#+ and #-) -----------------------------------------------------
+
+function _default_features()
+    fs = [:julia, :lia, Symbol("julia-$(VERSION.major)"), Symbol("julia-$(VERSION.major).$(VERSION.minor)")]
+    Sys.islinux() && push!(fs, :linux)
+    Sys.isapple() && push!(fs, :macos)
+    Sys.iswindows() && push!(fs, :windows)
+    Sys.isunix() && push!(fs, :unix)
+    push!(fs, Symbol(Sys.ARCH))
+    fs
+end
+
+"The features seen by `#+` and `#-` (symbols, without the colon); `push!` to add one."
+const FEATURES = _default_features()
+
+_feature_name(x) = x isa QuoteNode ? x.value : x
+
+# Evaluates a feature expression: a feature, or (and ...), (or ...), (not x).
+# An unknown feature is false.
+function _feature_true(x, line, col)
+    x = _feature_name(x)
+    if x isa Symbol
+        return x in FEATURES
+    elseif x isa Expr && x.head === :list && !isempty(x.args) && x.args[1] in (:and, :or, :not)
+        h, args = x.args[1], x.args[2:end]
+        if h === :not
+            length(args) == 1 || throw(ReaderError("(not ...) in a feature expression takes one argument", line, col))
+            return !_feature_true(args[1], line, col)
+        end
+        h === :and && return all(a -> _feature_true(a, line, col), args)
+        return any(a -> _feature_true(a, line, col), args)
+    end
+    throw(ReaderError("invalid feature expression: $(print_str(x))", line, col))
+end
+
+# After "#+" or "#-": reads the feature expression and the next form; returns the
+# form if the condition holds, else DISCARD. The skipped form is still read (to find
+# where it ends), but never turned into code.
+function _read_conditional!(r::PosReader, positive::Bool, line, col)
+    sign = positive ? '+' : '-'
+    function next_form(what)
+        x = _read_form!(r, nothing, what, line, col)
+        while x === DISCARD   # block comments between the parts
+            x = _read_form!(r, nothing, what, line, col)
+        end
+        x
+    end
+    expr = next_form("feature expression after #$sign")
+    ok = _feature_true(expr, line, col) == positive
+    form = next_form("form after #$sign")
+    ok ? form : DISCARD
+end
+
 # ---- # dispatch -------------------------------------------------------------
 
 # The elements of a "sequence" for #nA: list or vector.
@@ -211,6 +264,9 @@ function _read_hash!(r::PosReader)
     elseif c == '\''
         _next!(r)
         _read_form!(r, nothing, "form after #'", line, col)
+    elseif c == '+' || c == '-'
+        _next!(r)
+        _read_conditional!(r, c == '+', line, col)
     elseif c == '|'
         _next!(r)
         _skip_block_comment!(r, line, col)
