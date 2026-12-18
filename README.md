@@ -6,8 +6,8 @@ text, turns it into Julia expressions and lets Julia compile and run them.
 There are no data structures of its own: vectors, matrices and dictionaries are
 Julia's, so the code runs at Julia speed and uses Julia's libraries.
 
-> Status: v1 under development. What is left out is listed in [What does not
-> exist in v1](#what-does-not-exist-in-v1).
+> Status: v2. What is left out is listed in [What does not exist in
+> v2](#what-does-not-exist-in-v2).
 
 ## Installation
 
@@ -57,6 +57,7 @@ bin/lia file.lisp       # runs the file (errors: file:line[:column])
 bin/lia -e '(+ 1 2)'    # evaluates an expression
 bin/lia -i file.lisp       # runs it and enters the REPL
 bin/lia --env=DIR ...   # user package environment (see below)
+bin/lia --read-eval file.lisp   # allows #. in files (off by default; see docs/reader.md)
 ```
 
 Exit with `:quit`, `(exit)` or Ctrl-D. In a terminal the REPL already has line
@@ -94,13 +95,22 @@ lia> (mapv dobro #(1 2 3))
 
 ### User packages (like a venv)
 
-`bin/lia` stacks the user's environment on `LOAD_PATH`, right after Lia's own, so
-`(using X)` / `(import-julia X)` see its packages. Lia's `Project.toml` and
-`Manifest.toml` are never touched. The first that exists wins: `--env=DIR`, the
-`JULIA_PROJECT` directory (or `Project.toml` file), a `Project.toml` (or
-`JuliaProject.toml`) in the current directory (no walking up), and otherwise Julia's
-global environment (`@v#.#`). `Lia.user_env_dir()` returns the chosen directory. Limit:
-Lia's environment comes first, so on a version conflict for the same package, Lia's wins.
+`(using X)` and `(import-julia X)` load packages from the **user's
+environment**: the one Lia was called in, like a Python venv. The first that
+exists wins:
+
+1. `--env=DIR` (it must be the first argument);
+2. the `JULIA_PROJECT` directory (or `Project.toml` file);
+3. a `Project.toml` (or `JuliaProject.toml`) in the current directory (parent
+   directories are not searched);
+4. Julia's global environment (`@v#.#`), shared with plain Julia. Having no
+   environment is not an error.
+
+Lia's own `Project.toml` and `Manifest.toml` are never touched. Lia's
+environment comes first, so on a version conflict for the same package, Lia's
+version wins. Manage packages from Lisp with `(lia--add Plots)`, `(lia--rm
+Plots)`, `(lia--status)`, `(lia--update)`, `(lia--instantiate)`,
+`(lia--resolve)` and `(lia--env)`. Details in [docs/packages.md](docs/packages.md).
 
 ### Using it as a Julia library
 
@@ -160,6 +170,8 @@ operators (`.+`) in symbols.
 | `#\a` | `Char` |
 | `#'f` | `f` |
 | `#\| ... \|#` | block comment |
+| `#+linux x`, `#-linux x` | reads `x` only if the feature is (not) present |
+| `#.(+ 1 2)` | evaluates while reading: `3` (REPL and `-e` only, see [security](docs/reader.md#-read-eval)) |
 
 There is no `[ ]`: vectors are `#( )`. Clojure's `#` dispatches and reader
 macros (`#{}`, `#_`, `#?`, `#()` as an anonymous function, `^`, `@`, `~`, `~@`)
@@ -168,12 +180,15 @@ do not exist. Details in [docs/reader.md](docs/reader.md).
 ### Forms
 
 `defun`, `defmacro`, `defvar`, `defparameter`, `let`, `let*`, `lambda`, `if`,
-`cond`, `when`, `unless`, `and`, `or`, `progn`, `dotimes`, `dolist`, `apply`,
-`->` and `->>`. Only `nil` and `false` are falsy (`0` is truthy). The parameter
+`cond`, `case`, `ecase`, `when`, `unless`, `and`, `or`, `progn`, `prog1`,
+`prog2`, `dotimes`, `dolist`, `while`, `do`, `do*`, `loop`, `block`,
+`return-from`, `values`, `apply`, `incf`, `decf`, `with-open-file`, `->` and
+`->>`. Only `nil` and `false` are falsy (`0` is truthy). The parameter
 list accepts `&optional`, `&rest` and `&key`.
 
 **Pragmatic `setf`**: assigns to variables, array indices and dictionary
-entries, and becomes Julia's `=` or `setindex!`.
+entries, and becomes Julia's `=` or `setindex!`. `defsetf` and `(defun (setf
+name) ...)` add new places.
 
 ```lisp
 (setf x 10)
@@ -210,16 +225,46 @@ returns a new vector, computed eagerly. Julia's functions (`sum`, `zeros`,
 `defmacro` with quasiquote (`` ` ``, `,`, `,@`) and `gensym`, **non-hygienic**,
 as in Common Lisp. See [docs/macros.md](docs/macros.md).
 
-## What does not exist in v1
+### Control flow, values and dynamic scope
 
-- true dynamic scope (`defvar` creates an ordinary global, not a special variable);
-- condition system and restarts (`handler-case`, `restart-case`...);
-- `values` and multiple return values;
-- `define-setf-expander` and user-extended `setf`;
-- user reader macros;
-- the `#+`, `#-`, `#.` and `#p` dispatches;
-- `cons`, linked lists and lazy sequences (use vectors);
+```lisp
+(loop for i from 1 to 5 collect (* i i))            ; [1, 4, 9, 16, 25]
+(multiple-value-bind (q r) (divrem 17 5) (tuple q r))   ; (3, 2)
+
+(declaim (special *depth*))                         ; dynamic scope, over ScopedValue
+(defvar *depth* 0)
+(defun show () *depth*)
+(let ((*depth* 5)) (show))                          ; 5
+
+(handler-case (error "bad value: ~a" 42)            ; condition system
+  (error (e) (format nil "caught: ~a" e)))
+```
+
+`loop` ([docs/loop.md](docs/loop.md)); `block`, `return-from`, `values`,
+special variables and files ([docs/compiler.md](docs/compiler.md)); conditions
+and restarts (`handler-case`, `handler-bind`, `restart-case`, `define-condition`:
+[docs/conditions.md](docs/conditions.md)). `#+`, `#-` and `#.` in the reader
+([docs/reader.md](docs/reader.md)).
+
+## What does not exist in v2
+
+- user reader macros (`set-macro-character`) and the `#p` and `#S` dispatches;
+- `define-setf-expander` and the long form of `defsetf` (use the short
+  `(defsetf accessor updater)` or `(defun (setf accessor) ...)`);
+- `cons`, linked lists and lazy sequences (use vectors); `loop` has no `for x on`;
+- `loop` conditional clauses (`when`, `if`, `unless`, `else`), `loop-finish` and
+  `of-type`;
+- `return-from` out of a `lambda`: it only leaves a block of the same body (and
+  `do`/`do*` have no `nil` block);
+- `call-next-method` and the `:before`/`:after`/`:around` qualifiers, `defclass`;
+- a debugger: restarts are not offered at a prompt, they are only listed when
+  an error is unhandled;
+- handlers and restarts across tasks (a task does not inherit the parent's);
 - Clojure's persistent data structures, namespaces and `require`.
+
+What v1 listed and v2 adds: special variables, the condition system and
+restarts, `values`, `defsetf`, `#+`, `#-`, `#.`, files, `loop`, `case`, `block`
+and the user's package environment.
 
 ## Documentation
 
@@ -228,6 +273,9 @@ as in Common Lisp. See [docs/macros.md](docs/macros.md).
 - [docs/compiler.md](docs/compiler.md): forms, `defun`, `let`, `setf`, broadcasting, macros.
 - [docs/core.md](docs/core.md): scientific core functions (Vector/Matrix).
 - [docs/macros.md](docs/macros.md): `defmacro`, quasiquote and `gensym`.
+- [docs/loop.md](docs/loop.md): `loop`, supported and rejected clauses.
+- [docs/conditions.md](docs/conditions.md): conditions, `handler-case`, `handler-bind`, restarts.
+- [docs/packages.md](docs/packages.md): the user's package environment and `lia--add`.
 - [docs/julia-interop.md](docs/julia-interop.md): calling Julia: `Mod:name`, `import-julia`, keywords, conversions.
 - [docs/types.md](docs/types.md): types, `declare`/`the`/`declaim`, `defmethod`, `eql`, `defstruct`, type stability.
 - [docs/repl.md](docs/repl.md): loader, REPL and command line.
