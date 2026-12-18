@@ -79,7 +79,7 @@ end
         rc, _, err = cap("--nada")
         @test rc == 2 && occursin("usage:", err)
         rc, out, _ = cap("-h")
-        @test rc == 0 && occursin("file.lisp", out)
+        @test rc == 0 && occursin("file.lia", out)
         rc, _, err = cap(joinpath(d, "nao.lisp"))
         @test rc == 1 && occursin("not found", err)
         bad = joinpath(d, "b.lisp"); write(bad, "(foo-indefinida)\n")
