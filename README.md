@@ -56,6 +56,7 @@ bin/lia                 # REPL (multi-line input, history in ~/.lia_history, *1 
 bin/lia file.lisp       # runs the file (errors: file:line[:column])
 bin/lia -e '(+ 1 2)'    # evaluates an expression
 bin/lia -i file.lisp       # runs it and enters the REPL
+bin/lia --env=DIR ...   # user package environment (see below)
 ```
 
 Exit with `:quit`, `(exit)` or Ctrl-D. In a terminal the REPL already has line
@@ -90,6 +91,16 @@ lia> (dobro 21)
 lia> (mapv dobro #(1 2 3))
 #(2 4 6)
 ```
+
+### User packages (like a venv)
+
+`bin/lia` stacks the user's environment on `LOAD_PATH`, right after Lia's own, so
+`(using X)` / `(import-julia X)` see its packages. Lia's `Project.toml` and
+`Manifest.toml` are never touched. The first that exists wins: `--env=DIR`, the
+`JULIA_PROJECT` directory (or `Project.toml` file), a `Project.toml` (or
+`JuliaProject.toml`) in the current directory (no walking up), and otherwise Julia's
+global environment (`@v#.#`). `Lia.user_env_dir()` returns the chosen directory. Limit:
+Lia's environment comes first, so on a version conflict for the same package, Lia's wins.
 
 ### Using it as a Julia library
 
