@@ -116,7 +116,7 @@ using Lia
         @test cerr("(loop while)") !== nothing
         @test cerr("(loop for i from 1 to 2 do 5)") !== nothing
         @test cerr("(loop for i from 1 to 2 finally)") !== nothing
-        @test cerr("(loop for i from 1 to 2 count i)") !== nothing
+        @test cerr("(loop for i from 1 to 2 when i collect i)") !== nothing   # when is not implemented
     end
 
     @testset "type stability" begin
