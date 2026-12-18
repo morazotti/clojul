@@ -48,6 +48,20 @@ using Test
         @test_throws ProcessFailedException run_lia("(lia--add NoSuchPkgAnywhere)")
         @test lastline(run_lia("(ignore-errors (lia--add NoSuchPkgAnywhere)) $active")) == lastline(run_lia(active))
 
+        # :url/:rev (git repo, offline), update, resolve, instantiate act on the user's environment
+        run_lia("(lia--rm Foo)")
+        run_lia("(lia--add Foo :url $(repr(pkg)) :rev \"master\")")
+        @test lastline(run_lia("(using Foo) (Foo:answer)")) == "42"
+        @test occursin("Foo", read(joinpath(envdir, "Project.toml"), String))
+        for form in ("(lia--update)", "(lia--update Foo)", "(lia--update \"Foo\")", "(lia--resolve)", "(lia--instantiate)")
+            @test lastline(run_lia("$form $active")) == lastline(run_lia(active))
+        end
+        rm(joinpath(envdir, "Manifest.toml"))
+        run_lia("(lia--instantiate)")
+        @test isfile(joinpath(envdir, "Manifest.toml"))
+        @test lastline(run_lia("(using Foo) (Foo:answer)")) == "42"
+        @test_throws ProcessFailedException run_lia("(lia--add Foo :version \"0.1.0\")")  # not in a registry
+
         # string names, lia--env, lia--rm
         @test lastline(run_lia("(lia--env)")) == repr(envdir)
         run_lia("(lia--rm \"Foo\")")
