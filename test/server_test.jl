@@ -173,8 +173,11 @@ end
             r = _srv_call(sock, Dict("id" => "1", "op" => "eval", "code" => "(* 6 7)"))
             @test r[1]["value"] == "42"
             close(sock)
+            sleep(1)   # a SIGINT that lands while the first connection is still being compiled is lost (Julia)
         finally
             kill(proc, Base.SIGINT)
+            # do not hang the suite if it is lost anyway
+            timedwait(() -> !process_running(proc), 10.0) === :ok || kill(proc, Base.SIGKILL)
             wait(proc)
         end
         @test !isfile(pf)

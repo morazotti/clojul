@@ -4,14 +4,17 @@
 # compiled: a `defmacro`/`defun` only exists for the next form after it has been
 # evaluated (World Age; see `eval_form`).
 #
-# Source code extension: `.lisp`.
+# Source code extensions: `.lia` (preferred) and `.lisp`. For a name without extension,
+# the order here is the precedence: `util.lia` wins over `util.lisp`.
 
-const SOURCE_EXTS = (".lisp",)
+const SOURCE_EXTS = (".lia", ".lisp")
 
 """
     find_source(base; dirs=["."]) -> Union{String,Nothing}
 
-Looks for `base` (a relative path, with or without the `.lisp` extension) in `dirs`.
+Looks for `base` (a relative path, with or without the `.lia`/`.lisp` extension) in `dirs`.
+A name with an explicit extension matches only that file; without one, `base.lia` is tried
+before `base.lisp`.
 """
 function find_source(base::AbstractString; dirs=["."])
     for d in dirs
@@ -100,7 +103,7 @@ function load_file(path::AbstractString, env::CEnv=new_env(); err::IO=stderr)
     end
 end
 
-# `(load "file")`: evaluates another .lisp in `env`; the path is relative to the file
+# `(load "file")`: evaluates another .lia/.lisp in `env`; the path is relative to the file
 # being loaded (or to the working directory, if there is no current file).
 function include_lisp(env::CEnv, name)
     name isa AbstractString || throw(CompileError("load: expected a path (string), got $(print_str(name))"))

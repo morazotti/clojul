@@ -53,9 +53,9 @@ The first run compiles the package and takes a few seconds.
 
 ```
 bin/lia                 # REPL (multi-line input, history in ~/.lia_history, *1 *2 *3 *e)
-bin/lia file.lisp       # runs the file (errors: file:line[:column])
+bin/lia file.lia        # runs the file (.lisp also accepted; .lia wins for a bare `(load "x")`) (errors: file:line[:column])
 bin/lia -e '(+ 1 2)'    # evaluates an expression
-bin/lia -i file.lisp       # runs it and enters the REPL
+bin/lia -i file.lia       # runs it and enters the REPL
 bin/lia --env=DIR ...   # user package environment (see below)
 bin/lia --read-eval file.lisp   # allows #. in files (off by default; see docs/reader.md)
 bin/lia --server [PORT] # nREPL-like server for editors (see docs/server.md)
@@ -280,7 +280,7 @@ and the user's package environment.
 - [docs/julia-interop.md](docs/julia-interop.md): calling Julia: `Mod:name`, `import-julia`, keywords, conversions.
 - [docs/types.md](docs/types.md): types, `declare`/`the`/`declaim`, `defmethod`, `eql`, `defstruct`, type stability.
 - [docs/repl.md](docs/repl.md): loader, REPL and command line.
-- [docs/aot.md](docs/aot.md): `lia compile`, ahead-of-time `.jl` modules from `.lisp`.
+- [docs/aot.md](docs/aot.md): `lia compile`, ahead-of-time `.jl` modules from `.lia`/`.lisp`.
 - [docs/startup.md](docs/startup.md): startup time, the precompile workload and `bench/startup_bench.sh`.
 
 ## Repository layout

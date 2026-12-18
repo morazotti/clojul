@@ -442,7 +442,7 @@ function _loop_expand(a, e::CEnv)
         h = g.hints[1]
         push!(pre, Expr(:call, _R(@__MODULE__, :_loop_hint), g.acc[2], h))
     end
-    loop = Expr(:while, true, Expr(:block, g.body..., g.steps...))
+    loop = Expr(:while, true, _loop_body(Expr(:block, g.body..., g.steps...)))
     g.truth && g.acc !== nothing &&
         throw(CompileError("loop: always/never cannot be combined with accumulation into the default result"))
     result = g.truth ? true : g.acc === nothing ? nothing : g.acc[2]

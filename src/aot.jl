@@ -229,7 +229,7 @@ function compile_main(args::AbstractVector{<:AbstractString})
         end
         i += 1
     end
-    src === nothing && (println(stderr, "usage: lia compile FILE.lisp [-o OUT.jl]"); return 2)
+    src === nothing && (println(stderr, "usage: lia compile FILE.lia [-o OUT.jl]"); return 2)
     try
         res = out === nothing ? compile_lisp(src) : compile_lisp(src; out)
         for f in res.written
