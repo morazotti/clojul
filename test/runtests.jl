@@ -8,6 +8,7 @@ using Lia
     @test Lia isa Module
     include("reader_test.jl")
     include("reader_edge_test.jl")
+    include("brackets_edge_test.jl")
     include("compiler_test.jl")
     include("compiler_edge_test.jl")
     include("compiler_names_test.jl")
