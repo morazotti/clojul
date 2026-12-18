@@ -355,7 +355,7 @@ function _julia_doc(env::CEnv, name::Symbol)
     isdefined(m, s) || return nothing
     v = Base.invokelatest(getfield, m, s)
     text = try
-        strip(sprint(show, MIME("text/plain"), Base.Docs.doc(Base.Docs.Binding(parentmodule_of(m, s, v), s))))
+        strip(sprint(show, MIME("text/plain"), Base.invokelatest(Base.Docs.doc, Base.Docs.Binding(parentmodule_of(m, s, v), s))))
     catch
         ""
     end
@@ -392,6 +392,7 @@ function _definition_response(env::CEnv, name::AbstractString)
             isdefined(m, s) && Base.invokelatest(getfield, m, s) isa Function || continue
             for meth in first(collect(methods(Base.invokelatest(getfield, m, s))), 20)
                 f = String(meth.file)
+                (f in ("none", "nothing") || meth.line == 0) && continue   # defined by eval, no source
                 push!(defs, Dict("kind" => "julia-method", "file" => isabspath(f) ? f : string(Base.find_source_file(f)),
                                  "line" => Int(meth.line), "column" => 1))
             end
