@@ -1056,6 +1056,49 @@ end
     end
 end
 
+# ---- multiple values: a Tuple, with one value as itself and none as nil ----
+
+# Tuples and factorizations (Eigen, SVD, LU, QR...) hold several values; anything else is one.
+_mv_multi(x) = x isa Tuple || x isa LinearAlgebra.Factorization
+# Factorizations define iterate but not length.
+_mv_collect(x) = (v = Any[]; for e in x; push!(v, e); end; v)
+_mv_list(x) = _mv_multi(x) ? _mv_collect(x) : x === nothing ? Any[] : Any[x]
+_mv_nth(x, i::Integer) = _mv_multi(x) ? (v = _mv_collect(x); 1 <= i <= length(v) ? v[i] : nothing) : (i == 1 ? x : nothing)
+
+@special "values" a e begin
+    cs = [compile_form(x, e) for x in a]
+    isempty(cs) ? nothing : length(cs) == 1 ? cs[1] : Expr(:tuple, cs...)
+end
+
+@special "multiple-value-bind" a e begin
+    _arity("multiple-value-bind", a, 2, typemax(Int))
+    _islist(a[1]) && all(v -> v isa Symbol, a[1].args) ||
+        throw(CompileError("multiple-value-bind: variable list expected"))
+    decls, body = parse_declarations(a[3:end])
+    names = [kebab_to_snake(v) for v in a[1].args]
+    t = _gensym("mv")
+    init = compile_form(a[2], e)
+    binds = Any[Expr(:(=), t, init)]
+    for (i, n) in enumerate(names)
+        push!(binds, Expr(:(=), _typed(n, decls), Expr(:call, _R(@__MODULE__, :_mv_nth), t, i)))
+    end
+    Expr(:let, Expr(:block, binds...), _body_or_nil(body, _bind(e, names)))
+end
+
+@special "multiple-value-list" a e (_arity("multiple-value-list", a, 1);
+    Expr(:call, _R(@__MODULE__, :_mv_list), compile_form(a[1], e)))
+
+@special "nth-value" a e (_arity("nth-value", a, 2);
+    Expr(:call, _R(@__MODULE__, :_mv_nth), compile_form(a[2], e),
+         Expr(:call, :+, compile_form(a[1], e), 1)))
+
+@special "multiple-value-call" a e begin
+    _arity("multiple-value-call", a, 1, typemax(Int))
+    fc = compile_form(a[1], e)
+    Expr(:call, fc, (Expr(:..., Expr(:call, _R(@__MODULE__, :_mv_list), compile_form(x, e))) for x in a[2:end])...)
+end
+
+
 # (with-open-file (s path :direction :input|:output|:append [:if-exists ..]
 # [:if-does-not-exist ..]) body...): closes the file on exit, even on error.
 @special "with-open-file" a e begin

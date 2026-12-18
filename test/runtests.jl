@@ -11,6 +11,8 @@ using Lia
     include("compiler_test.jl")
     include("compiler_edge_test.jl")
     include("compiler_names_test.jl")
+    include("values_test.jl")
+    include("values_edge_test.jl")
     include("small_forms_test.jl")
     include("setf_user_test.jl")
     include("setf_user_edge_test.jl")
