@@ -15,6 +15,26 @@ using Lia
     end
 end
 
+@testset "loader: .lia extension and precedence" begin
+    mktempdir() do d
+        write(joinpath(d, "a.lia"), "(defun fa () :lia)\n(fa)")
+        write(joinpath(d, "b.lisp"), "(+ 1 2)\n")
+        write(joinpath(d, "both.lia"), "1\n")
+        write(joinpath(d, "both.lisp"), "2\n")
+        @test find_source("a"; dirs=[d]) == joinpath(d, "a.lia")
+        @test find_source("a.lia"; dirs=[d]) == joinpath(d, "a.lia")
+        @test find_source("b"; dirs=[d]) == joinpath(d, "b.lisp")
+        @test find_source("both"; dirs=[d]) == joinpath(d, "both.lia")      # .lia wins
+        @test find_source("both.lisp"; dirs=[d]) == joinpath(d, "both.lisp") # explicit wins
+        # (load "name") by name, both extensions
+        write(joinpath(d, "main.lia"), "(load \"both\")\n(load \"b\")\n(load \"a\")\n")
+        @test load_file(joinpath(d, "main.lia"), new_env())
+        # AOT: lia compile on .lia
+        res = compile_lisp(joinpath(d, "main.lia"); out=joinpath(d, "out", "main.jl"))
+        @test isfile(res.out)
+    end
+end
+
 @testset "loader: one top-level form at a time (World Age)" begin
     env = new_env()
     # defmacro and defun used in the following forms, in the same text

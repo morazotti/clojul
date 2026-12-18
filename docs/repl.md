@@ -1,14 +1,14 @@
 # Loader, REPL and command line
 
 The `bin/lia` executable opens the REPL or runs Lisp code. Source code uses the
-**`.lisp`** extension.
+**`.lia`** (or `.lisp`) extension.
 
 ```
 bin/lia                    # REPL
-bin/lia file.lisp [args...]   # runs the file
+bin/lia file.lia [args...]    # runs the file (.lisp works the same)
 bin/lia -e '(+ 1 2)'       # evaluates the forms and prints each result
-bin/lia -i file.lisp    # runs the file and enters the REPL
-bin/lia compile file.lisp [-o out.jl]   # compiles to .jl modules (see aot.md)
+bin/lia -i file.lia      # runs the file and enters the REPL
+bin/lia compile file.lia [-o out.jl]   # compiles to .jl modules (see aot.md)
 bin/lia --env=DIR ...      # user package environment (first argument; see packages.md)
 bin/lia --read-eval ...    # enables #. everywhere; --no-read-eval disables it everywhere
 bin/lia -h                 # help
@@ -40,17 +40,21 @@ find_source("lib/util")            # "lib/util.lisp" or nothing
   already been evaluated.
 - `load_file(path, env; err)` runs a file; it stops at the first failure, prints
   the position to `err` and returns `false`.
-- `find_source(base; dirs)` looks for `base` (with or without `.lisp`) in `dirs`.
+- `find_source(base; dirs)` looks for `base` (with or without `.lia`/`.lisp`) in `dirs`.
+  With both `base.lia` and `base.lisp` present, a bare `base` finds `.lia`; an
+  explicit `base.lisp` finds that file.
 
 Read errors show `file:line:column`; compile and runtime errors show
 `file:line`, the line where the form starts (not counting comments before it).
 
-### `(load "file")`: including another `.lisp`
+### `(load "file")`: including another `.lia`/`.lisp`
 
-`(load "util")` evaluates another `.lisp` file in the same environment, one
+`(load "util")` evaluates another `.lia` or `.lisp` file in the same environment, one
 top-level form at a time, so its functions and macros are available to the forms
-that follow. The extension is optional (`"util"` and `"util.lisp"` are the same),
-and subdirectories work: `(load "lib/util")`. It returns `true`.
+that follow. The extension is optional (`"util"` and `"util.lia"` are the same),
+and subdirectories work: `(load "lib/util")`. If both `util.lia` and `util.lisp`
+exist, the bare name `"util"` loads `util.lia`; write `"util.lisp"` to get the other.
+It returns `true`.
 
 ```lisp
 ;; main.lisp

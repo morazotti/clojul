@@ -266,15 +266,15 @@ function setup_user_env!()
 end
 
 const USAGE = """
-usage: lia [--env=DIR] [options] [file.lisp [args...]]
+usage: lia [--env=DIR] [options] [file.lia [args...]]
   (no arguments)     starts the REPL (Tab completes \\alpha to α)
-  file.lisp          runs the file
+  file.lia           runs the file
   -e EXPR            evaluates EXPR and prints the result
   --read-eval        enables #. (read-eval) everywhere, files included
   --no-read-eval     disables #. everywhere (default: on in the REPL and -e, off in files)
-  -i file.lisp       runs the file and enters the REPL
-  compile file.lisp [-o out.jl]
-                     generates .jl modules (one per .lisp; (load ...) becomes include)
+  -i file.lia        runs the file and enters the REPL
+  compile file.lia [-o out.jl]
+                     generates .jl modules (one per .lia/.lisp; (load ...) becomes include)
   --env=DIR          user package environment (else JULIA_PROJECT, else Project.toml
                      in the current directory, else Julia's global @v#.#)
   -h, --help         this help
