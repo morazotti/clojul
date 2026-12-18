@@ -63,6 +63,21 @@ using Test
         @test loadpath("--env=$env1") == "#(\"@\" \"$env1\" \"@v#.#\" \"@stdlib\")"
         @test userdir("--env=$env1") == repr(env1)
 
+        # (using X), a file argument and JuliaProject.toml also see the package
+        @test run_lia("--env=$env1", "-e", "(using Foo) (Foo:answer)") == "42"
+        script = joinpath(tmp, "s.lisp"); write(script, "(import-julia Foo :as f)\n(print (f:answer))\n")
+        @test run_lia("--env=$env1", script) == "42"
+        jenv = joinpath(tmp, "jenv"); mkpath(jenv)
+        cp(joinpath(env1, "Manifest.toml"), joinpath(jenv, "Manifest.toml"))
+        cp(joinpath(env1, "Project.toml"), joinpath(jenv, "JuliaProject.toml"))
+        @test foo(; dir=jenv) == "42"
+        # the REPL reads the same environment
+        repl = withenv("JULIA_DEPOT_PATH" => join([depot; DEPOT_PATH], ":")) do
+            write(joinpath(tmp, "in.lisp"), "(import-julia Foo :as f)\n(f:answer)\n")
+            read(pipeline(setenv(`$lia --env=$env1`; dir=empty); stdin=joinpath(tmp, "in.lisp"), stderr=devnull), String)
+        end
+        @test occursin("42", repl)
+
         # no environment: the global one (@v#.#), LOAD_PATH intact
         @test loadpath() == "#(\"@\" \"@v#.#\" \"@stdlib\")"
         @test userdir() == repr(joinpath(depot, "environments", "v$(VERSION.major).$(VERSION.minor)"))
