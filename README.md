@@ -56,6 +56,7 @@ bin/lia                 # REPL (multi-line input, history in ~/.lia_history, *1 
 bin/lia file.lia        # runs the file (.lisp also accepted; .lia wins for a bare `(load "x")`) (errors: file:line[:column])
 bin/lia -e '(+ 1 2)'    # evaluates an expression
 bin/lia -i file.lia       # runs it and enters the REPL
+bin/lia new NAME        # project skeleton: NAME/{Project.toml,src/main.lia,...} (see docs/repl.md)
 bin/lia --env=DIR ...   # user package environment (see below)
 bin/lia --read-eval file.lisp   # allows #. in files (off by default; see docs/reader.md)
 bin/lia --server [PORT] # nREPL-like server for editors (see docs/server.md)
