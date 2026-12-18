@@ -34,6 +34,19 @@ Compilation environment: module where definitions are evaluated, defined
 macros (`defmacro`), declared globals (`defvar`/`defparameter`) and the
 visible lexical names.
 """
+# A visible `block`. `kind` is :label (@label/@goto) or :return (native return,
+# for the block of a defun/defmethod). `crossed` is set when a lambda sits
+# between the block and the code looking at it: return-from is then an error.
+struct BlockEntry
+    name::Any                  # Symbol, or nothing for the nil block
+    kind::Symbol
+    label::Symbol
+    var::Symbol
+    ret::Any                   # return type to assert on :return exits, or nothing
+    used::Base.RefValue{Bool}
+    crossed::Bool
+end
+
 struct CEnv
     mod::Module
     macros::Dict{Symbol,Any}
@@ -41,12 +54,18 @@ struct CEnv
     locals::Set{Symbol}
     ftypes::Dict{Symbol,Any}   # (declaim (ftype ...)): name -> (param types, return)
     opts::Dict{Symbol,Int}     # (declaim (optimize ...)): quality -> value
+    blocks::Vector{BlockEntry} # visible block names, innermost last
+    specials::Set{Symbol}      # (declaim (special ...)): dynamically scoped variables
 end
 function new_env(mod::Module=Module())
     import_core!(mod)
-    CEnv(mod, Dict{Symbol,Any}(), Set{Symbol}(), Set{Symbol}(), Dict{Symbol,Any}(), Dict{Symbol,Int}())
+    CEnv(mod, Dict{Symbol,Any}(), Set{Symbol}(), Set{Symbol}(), Dict{Symbol,Any}(), Dict{Symbol,Int}(), BlockEntry[], Set{Symbol}())
 end
-_bind(env::CEnv, names) = CEnv(env.mod, env.macros, env.globals, union(env.locals, names), env.ftypes, env.opts)
+_bind(env::CEnv, names) = CEnv(env.mod, env.macros, env.globals, union(env.locals, names), env.ftypes, env.opts, env.blocks, env.specials)
+_with_blocks(env::CEnv, blocks) = CEnv(env.mod, env.macros, env.globals, env.locals, env.ftypes, env.opts, blocks, env.specials)
+
+# Function boundary: the blocks outside it stay visible only to report the error.
+_cross(env::CEnv) = _with_blocks(env, [BlockEntry(b.name, b.kind, b.label, b.var, b.ret, b.used, true) for b in env.blocks])
 
 # ---- utilities ------------------------------------------------------------
 
@@ -83,6 +102,26 @@ function _mentions(form, names)
     false
 end
 
+# ---- special (dynamic) variables ---------------------------------------------
+# A variable declared with (declaim (special *x*)) is a global constant ScopedValue{Ref{Any}}
+# (same name as the variable): reading is x[][], setf is x[][] = v, and a let that rebinds
+# it becomes with(x => Ref{Any}(v)) do ... end. The Ref makes setf affect only the
+# innermost dynamic binding. Undeclared variables never touch ScopedValue.
+
+_is_special(s::Symbol, env::CEnv) = s in env.specials && !(s in env.locals)
+_special_ref(s::Symbol) = Expr(:ref, s)
+# `const s = ScopedValue{Ref{Any}}(ref)` unless already defined (a repeated declaim is harmless)
+function _special_const(s::Symbol, ref)
+    sv = Expr(:curly, _R(Base.ScopedValues, :ScopedValue), Expr(:curly, _R(Base, :Ref), :Any))
+    here = Expr(:macrocall, Symbol("@__MODULE__"), nothing)
+    Expr(:if, Expr(:call, :!, Expr(:call, _R(Base, :isdefined), here, QuoteNode(s))),
+         Expr(:const, Expr(:(=), s, Expr(:call, sv, ref))))
+end
+_special_with(s::Symbol, v, body) =
+    Expr(:call, _R(Base.ScopedValues, :with),
+         Expr(:->, Expr(:tuple), Expr(:block, body)),
+         Expr(:call, :(=>), s, Expr(:call, Expr(:curly, _R(Base, :Ref), :Any), v)))
+
 # ---- symbols ---------------------------------------------------------------
 
 # a.b.c (dot in the middle) becomes qualified access a.b.c; `.+` and `..` stay as they are.
@@ -110,7 +149,10 @@ end
 Compiles a read form into a Julia Expr. `defmacro` and the macros
 used during compilation run in `env.mod`.
 """
-compile_form(x::Symbol, env::CEnv) = _sym(x)
+function compile_form(x::Symbol, env::CEnv)
+    r = _sym(x)
+    r isa Symbol && _is_special(r, env) ? Expr(:ref, _special_ref(r)) : r
+end
 compile_form(x::QuoteNode, env::CEnv) = x
 compile_form(x::Union{Number,AbstractString,AbstractChar,Bool,Nothing}, env::CEnv) = x
 compile_form(x::AbstractVector, env::CEnv) = Expr(:vect, (compile_form(e, env) for e in x)...)
@@ -282,7 +324,7 @@ end
 function _lambda(ll, body, env)
     decls, body = parse_declarations(body)
     params, names = _lambda_list(ll, env, decls)
-    Expr(:function, Expr(:tuple, params...), _body_or_nil(body, _bind(env, names)))
+    Expr(:function, Expr(:tuple, params...), _body_or_nil(body, _bind(_cross(env), names)))
 end
 _body_or_nil(forms, env) = isempty(forms) ? Expr(:block, nothing) : _body(forms, env)
 
@@ -291,6 +333,38 @@ _body_or_nil(forms, env) = isempty(forms) ? Expr(:block, nothing) : _body(forms,
 const SPECIAL = Dict{Symbol,Function}()
 macro special(name, args, env, body)
     :(SPECIAL[Symbol($name)] = ($(esc(args)), $(esc(env))) -> $(esc(body)))
+end
+
+# Runtime of with-open-file; Base.open(f, ...) closes the stream even if `f` throws.
+function _with_open_file(f, path, opts::Pair...)
+    o = Dict{Symbol,Any}(Symbol(replace(String(k), '-' => '_')) => v for (k, v) in opts)
+    for k in keys(o)
+        k in (:direction, :if_exists, :if_does_not_exist) ||
+            throw(ArgumentError("with-open-file: unknown option :$k"))
+    end
+    dir = get(o, :direction, :input)
+    ifex = get(o, :if_exists, dir === :append ? :append : :supersede)
+    ifne = get(o, :if_does_not_exist, dir === :input ? :error : :create)
+    path = string(path)
+    exists = ispath(path)
+    if !exists
+        ifne === :error && dir === :input && return open(f, path, "r")  # Julia's own error, with the path
+        ifne === :error && throw(SystemError("opening file \"$path\"", 2))
+        ifne === nothing && return nothing
+    end
+    if dir === :input
+        return open(f, path, "r")
+    elseif dir === :output || dir === :append
+        if exists
+            ifex === :error && throw(ArgumentError("with-open-file: file already exists: $path"))
+            ifex === nothing && return nothing
+            ifex in (:supersede, :append, :overwrite) ||
+                throw(ArgumentError("with-open-file: invalid :if-exists $ifex"))
+        end
+        mode = dir === :append || ifex === :append ? "a" : "w"
+        return open(f, path, mode)
+    end
+    throw(ArgumentError("with-open-file: :direction must be :input, :output or :append, got $dir"))
 end
 
 function _arity(name, args, lo, hi=lo)
@@ -365,31 +439,59 @@ function _let_bindings(bs, who)
     end
 end
 
+# let* with special variables: nested, binding by binding (a special becomes a `with`).
+function _let_star_dynamic(bs, decls, body, env)
+    isempty(bs) && return _body_or_nil(body, env)
+    (n, init) = bs[1]
+    s = kebab_to_snake(n)
+    v = compile_form(init, env)
+    if _is_special(s, env)
+        return _special_with(s, v, _let_star_dynamic(bs[2:end], decls, body, env))
+    end
+    Expr(:let, Expr(:block, Expr(:(=), _typed(s, decls), v)),
+         Expr(:block, _let_star_dynamic(bs[2:end], decls, body, _bind(env, [s]))))
+end
+
 @special "let*" a e begin
     _arity("let*", a, 1, typemax(Int))
     bs = _let_bindings(a[1], "let*")
     decls, body = parse_declarations(a[2:end])
-    env = e
-    assigns = Any[]
-    for (n, init) in bs
-        push!(assigns, Expr(:(=), _typed(kebab_to_snake(n), decls), compile_form(init, env)))
-        env = _bind(env, [kebab_to_snake(n)])
+    if any(b -> _is_special(kebab_to_snake(b[1]), e), bs)
+        _let_star_dynamic(bs, decls, body, e)
+    else
+        env = e
+        assigns = Any[]
+        for (n, init) in bs
+            push!(assigns, Expr(:(=), _typed(kebab_to_snake(n), decls), compile_form(init, env)))
+            env = _bind(env, [kebab_to_snake(n)])
+        end
+        Expr(:let, Expr(:block, assigns...), _body_or_nil(body, env))
     end
-    Expr(:let, Expr(:block, assigns...), _body_or_nil(body, env))
 end
 
 # let is parallel (as in CL): if an init mentions a name bound earlier in the same
-# let, the values go through temporaries.
+# let, the values go through temporaries. Special variables are rebound dynamically
+# (after every init has been evaluated); the other names stay lexical.
 @special "let" a e begin
     _arity("let", a, 1, typemax(Int))
     bs = _let_bindings(a[1], "let")
     decls, body = parse_declarations(a[2:end])
     names = [kebab_to_snake(n) for (n, _) in bs]
     inits = [compile_form(i, e) for (_, i) in bs]
-    benv = _bind(e, names)
+    dyn = [_is_special(n, e) for n in names]
+    benv = _bind(e, names[.!dyn])
     body = _body_or_nil(body, benv)
     clash = any(i -> _mentions(bs[i][2], Set(first.(bs[1:i-1]))), 2:length(bs))
-    if clash
+    if any(dyn)
+        tmps = [_gensym(String(n)) for n in names]
+        for i in reverse(eachindex(names))
+            dyn[i] && (body = _special_with(names[i], tmps[i], body))
+        end
+        lex = [i for i in eachindex(names) if !dyn[i]]
+        inner = isempty(lex) ? body :
+            Expr(:let, Expr(:block, (Expr(:(=), _typed(names[i], decls), tmps[i]) for i in lex)...), Expr(:block, body))
+        Expr(:let, Expr(:block, (Expr(:(=), t, i) for (t, i) in zip(tmps, inits))...), Expr(:block, inner))
+    elseif clash
         tmps = [_gensym(String(n)) for n in names]
         inner = Expr(:let, Expr(:block, (Expr(:(=), _typed(n, decls), t) for (n, t) in zip(names, tmps))...), body)
         Expr(:let, Expr(:block, (Expr(:(=), t, i) for (t, i) in zip(tmps, inits))...), Expr(:block, inner))
@@ -413,9 +515,41 @@ end
 
 _strip_doc(body) = length(body) > 1 && body[1] isa AbstractString ? body[2:end] : body
 
+# User setf writers per module: accessor (snake) -> (function, new value first?).
+# `(defsetf acc upd)` calls `(upd args... new)`; `(defun (setf acc) (new args...))`
+# defines a function with the new value first.
+const _SETFS = Dict{Tuple{Module,Symbol},Tuple{Symbol,Bool}}()
+
+_setf_fname(acc::Symbol) = Symbol("(setf ", kebab_to_snake(acc), ")")
+
+@special "defsetf" a e begin
+    _arity("defsetf", a, 2, 2)
+    (a[1] isa Symbol && a[2] isa Symbol) ||
+        throw(CompileError("defsetf: only the short form (defsetf accessor updater) is supported; " *
+                           "for more, define (defun (setf accessor) (new-value args...) ...)"))
+    _SETFS[(e.mod, kebab_to_snake(a[1]))] = (kebab_to_snake(a[2]), false)
+    QuoteNode(a[1])
+end
+
+@special "define-setf-expander" a e throw(CompileError(
+    "define-setf-expander is not supported; use (defsetf accessor updater) or " *
+    "(defun (setf accessor) (new-value args...) ...)"))
+
 @special "defun" a e begin
     _arity("defun", a, 2, typemax(Int))
     name = a[1]
+    if _islist(name) && length(name.args) == 2 && name.args[1] === :setf && name.args[2] isa Symbol
+        acc = name.args[2]
+        ll = a[2]
+        _islist(ll) && !isempty(ll.args) ||
+            throw(CompileError("defun (setf $acc): the parameter list needs at least the new value"))
+        fname = _setf_fname(acc)
+        _SETFS[(e.mod, kebab_to_snake(acc))] = (fname, true)
+        decls, body = parse_declarations(_strip_doc(a[3:end]))
+        params, names = _lambda_list(ll, e, decls)
+        return Expr(:block, Expr(:function, Expr(:call, fname, params...), _body_or_nil(body, _bind(e, names))),
+                    QuoteNode(Symbol("(setf ", acc, ")")))
+    end
     name isa Symbol || throw(CompileError("defun: invalid name $(print_str(name))"))
     decls, body = parse_declarations(_strip_doc(a[3:end]))
     ll = a[2]
@@ -426,8 +560,10 @@ _strip_doc(body) = length(body) > 1 && body[1] isa AbstractString ? body[2:end] 
     end
     params, names = _lambda_list(ll, e, decls)
     push!(e.globals, kebab_to_snake(name))
-    b = _body_or_nil(body, _bind(e, names))
-    ret !== nothing && _checks(e) && (b = Expr(:block, Expr(:(::), b, ret)))
+    chk = ret !== nothing && _checks(e) ? ret : nothing
+    fenv, _ = _push_block(_bind(_cross(e), names), name, :return, chk)
+    b = _body_or_nil(body, fenv)
+    chk === nothing || (b = Expr(:block, Expr(:(::), b, chk)))
     Expr(:function, Expr(:call, kebab_to_snake(name), params...), b)
 end
 
@@ -505,11 +641,12 @@ end
     push!(e.globals, kebab_to_snake(name))
     fname = kebab_to_snake(name)
     push!(_GENERICS, (e.mod, fname))
+    menv() = _push_block(_bind(_cross(e), names), name, :return, nothing)[1]
     isempty(eqls) &&
-        return Expr(:function, Expr(:call, fname, params...), _body_or_nil(body, _bind(e, names)))
+        return Expr(:function, Expr(:call, fname, params...), _body_or_nil(body, menv()))
     any(p -> p isa Symbol && startswith(String(p), "&"), ll.args) &&
         throw(CompileError("defmethod: (eql v) cannot be combined with &optional/&key/&rest"))
-    impl = Expr(:function, Expr(:tuple, params...), _body_or_nil(body, _bind(e, names)))
+    impl = Expr(:function, Expr(:tuple, params...), _body_or_nil(body, menv()))
     # params[i] is `x` or `x::T`; the dispatcher uses fresh names and the same type
     ptype(q) = q isa Expr && q.head === :(::) ? q.args[end] : :Any
     pos = Dict(eqls)
@@ -565,6 +702,7 @@ end
 
 # (declaim (ftype ...)) (declaim (optimize (safety 0))): apply to the following defuns
 @special "declaim" a e begin
+    defs = Any[]
     for d in a
         _islist(d) && !isempty(d.args) && d.args[1] isa Symbol ||
             throw(CompileError("declaim: invalid declaration $(print_str(d))"))
@@ -580,9 +718,15 @@ end
                     throw(CompileError("declaim: invalid optimize $(print_str(q))"))
                 e.opts[name] = v
             end
-        end   # other declaims (inline, special, ...) are accepted and ignored
+        elseif h === :special
+            for v in rest
+                v isa Symbol || throw(CompileError("declaim: invalid name in special: $(print_str(v))"))
+                push!(e.specials, kebab_to_snake(v))
+                push!(defs, _special_const(kebab_to_snake(v), Expr(:call, Expr(:curly, _R(Base, :Ref), :Any))))
+            end
+        end   # other declaims (inline, ...) are accepted and ignored
     end
-    nothing
+    isempty(defs) ? nothing : Expr(:block, defs..., nothing)
 end
 
 # (defstruct name-or-(name options...) [doc] slot...), slot = name | (name [default] :type T :read-only b)
@@ -602,7 +746,10 @@ function _kwpairs(f, args)
     pairs
 end
 
-@special "defstruct" a e begin
+@special "defstruct" a e _defstruct(a, e)
+
+# `super` is the Julia supertype of the struct (define-condition uses Exception).
+function _defstruct(a, e; super=nothing)
     _arity("defstruct", a, 1, typemax(Int))
     spec = a[1]
     name = _islist(spec) ? _head(spec) : spec
@@ -646,7 +793,7 @@ end
     STRUCT_TYPES[kebab_to_snake(name)] = T
     snake = kebab_to_snake(name)
     fdecl = [mutable && r ? Expr(:const, Expr(:(::), f, t)) : Expr(:(::), f, t) for (f, t, r) in zip(fields, types, ro)]
-    sdef = Expr(:struct, mutable, T, Expr(:block, fdecl...))
+    sdef = Expr(:struct, mutable, super === nothing ? T : Expr(:<:, T, super), Expr(:block, fdecl...))
     kws = [Expr(:kw, f, compile_form(d, e)) for (f, d) in zip(fields, defaults)]
     make = Symbol("make_", snake)
     defs = Any[
@@ -679,9 +826,21 @@ function _defglobal(a, e, who, always)
     s = kebab_to_snake(n)
     push!(e.globals, s)
     init = length(a) >= 2 ? compile_form(a[2], e) : nothing
+    here = Expr(:macrocall, Symbol("@__MODULE__"), nothing)
+    isdef = Expr(:call, _R(Base, :isdefined), here, QuoteNode(s))
+    if s in e.specials
+        refinit = Expr(:call, Expr(:curly, _R(Base, :Ref), :Any), init)
+        make = _special_const(s, refinit)
+        cur = Expr(:ref, s)
+        # defparameter on an already-defined special sets its current value; defvar only
+        # initializes one that (declaim (special ...)) left unbound
+        set = always ? Expr(:(=), Expr(:ref, cur), init) :
+              Expr(:if, Expr(:call, :!, Expr(:call, _R(Base, :isassigned), cur)), Expr(:(=), Expr(:ref, cur), init))
+        return Expr(:block, Expr(:if, isdef, set, make), QuoteNode(n))
+    end
     def = Expr(:global, Expr(:(=), s, init))
     always && return Expr(:block, def, QuoteNode(n))
-    Expr(:block, Expr(:if, Expr(:call, :!, Expr(:call, _R(Base, :isdefined), Expr(:macrocall, Symbol("@__MODULE__"), nothing), QuoteNode(s))), def), QuoteNode(n))
+    Expr(:block, Expr(:if, Expr(:call, :!, isdef), def), QuoteNode(n))
 end
 @special "defvar" a e _defglobal(a, e, "defvar", false)
 @special "defparameter" a e _defglobal(a, e, "defparameter", true)
@@ -691,11 +850,18 @@ function _setf1(place, val, e)
     v = compile_form(val, e)
     if place isa Symbol
         s = kebab_to_snake(place)
+        _is_special(s, e) && return Expr(:(=), Expr(:ref, _special_ref(s)), v)
         asg = Expr(:(=), s, v)
         return s in e.globals && !(s in e.locals) ? Expr(:block, Expr(:global, s), asg) : asg
     elseif _islist(place) && _head(place) isa Symbol
         h, args = place.args[1], place.args[2:end]
-        if h === :aref
+        if haskey(_SETFS, (e.mod, kebab_to_snake(h)))
+            fn, first = _SETFS[(e.mod, kebab_to_snake(h))]
+            t = _gensym("setf_val")
+            cargs = Any[compile_form(x, e) for x in args]
+            call = Expr(:call, fn, (first ? [t; cargs] : [cargs; t])...)
+            return Expr(:let, Expr(:block, Expr(:(=), t, v)), Expr(:block, call, t))
+        elseif h === :aref
             isempty(args) && throw(CompileError("(setf (aref ...)): missing arguments"))
             return Expr(:(=), Expr(:ref, (compile_form(x, e) for x in args)...), v)
         elseif haskey(STRUCT_ACCESSORS, kebab_to_snake(h)) && length(args) == 1
@@ -717,6 +883,15 @@ function _setf(a, e)
     length(forms) == 1 ? forms[1] : Expr(:block, forms...)
 end
 @special "setf" a e _setf(a, e)
+
+# (incf place [delta]) / (decf place [delta]): `place` subforms are evaluated twice.
+function _incf(who, op, a, e)
+    _arity(who, a, 1, 2)
+    delta = length(a) == 2 ? a[2] : 1
+    _setf1(a[1], Expr(:list, op, a[1], delta), e)
+end
+@special "incf" a e _incf("incf", :+, a, e)
+@special "decf" a e _incf("decf", :-, a, e)
 @special "setq" a e _setf(a, e)
 
 # (julia-type spec): the Julia type of a CL specifier, as a value.
@@ -797,14 +972,77 @@ end
     Expr(:call, _R(@__MODULE__, :_import_julia), e.mod, path, QuoteNode(a[1]), QuoteNode(alias))
 end
 
+# ---- block / return-from ------------------------------------------------
+#
+# (block name ...) is `local r; r = body; @label L; r`; a return-from stores
+# the value in r and jumps to L. The block of a defun/defmethod uses a native
+# `return` instead, which keeps inference simple. return-from only sees blocks
+# of the same lexical body: a lambda in between is a CompileError.
+
+function _push_block(env::CEnv, name, kind, ret=nothing)
+    entry = BlockEntry(name, kind, gensym("block"), gensym("block_val"), ret, Ref(false), false)
+    _with_blocks(env, [env.blocks; entry]), entry
+end
+
+# The block is only emitted if some return-from used it.
+function _wrap_block(entry::BlockEntry, body)
+    entry.used[] || return body
+    Expr(:block, Expr(:local, entry.var), Expr(:(=), entry.var, body),
+         Expr(:symboliclabel, entry.label), entry.var)
+end
+
+# Implicit `block nil` of a loop: the loop returns nil unless a (return x) leaves it.
+function _nil_block(mk, env::CEnv)
+    benv, entry = _push_block(env, nothing, :label)
+    body = mk(benv)
+    entry.used[] || return body
+    _wrap_block(entry, Expr(:block, body, nothing))
+end
+
+function _return_from(name, val, env::CEnv)
+    i = findlast(b -> b.name === name, env.blocks)
+    i === nothing &&
+        throw(CompileError(name === nothing ? "return: no enclosing block nil" :
+                           "return-from: no block named $(print_str(name))"))
+    b = env.blocks[i]
+    b.crossed &&
+        throw(CompileError("return-from $(name === nothing ? "nil" : print_str(name)): " *
+                           "block is outside the enclosing lambda; return-from only works within the same body"))
+    b.used[] = true
+    v = compile_form(val, env)
+    if b.kind === :return
+        b.ret === nothing || (v = Expr(:(::), v, b.ret))
+        return Expr(:return, v)
+    end
+    Expr(:block, Expr(:(=), b.var, v), Expr(:symbolicgoto, b.label))
+end
+
+@special "block" a e begin
+    _arity("block", a, 1, typemax(Int))
+    name = a[1]
+    name === nothing || name isa Symbol || throw(CompileError("block: invalid name $(print_str(name))"))
+    benv, entry = _push_block(e, name, :label)
+    _wrap_block(entry, _body_or_nil(a[2:end], benv))
+end
+@special "return-from" a e begin
+    _arity("return-from", a, 1, 2)
+    name = a[1]
+    name === nothing || name isa Symbol || throw(CompileError("return-from: invalid name $(print_str(name))"))
+    _return_from(name, length(a) == 2 ? a[2] : nothing, e)
+end
+@special "return" a e (_arity("return", a, 0, 1); _return_from(nothing, isempty(a) ? nothing : a[1], e))
+
 @special "dotimes" a e begin
     _arity("dotimes", a, 1, typemax(Int))
     spec = a[1]
     _islist(spec) && length(spec.args) in (2, 3) && spec.args[1] isa Symbol ||
         throw(CompileError("dotimes: (var n) expected"))
     v = kebab_to_snake(spec.args[1])
-    Expr(:for, Expr(:(=), v, Expr(:call, :(:), 0, Expr(:call, :-, compile_form(spec.args[2], e), 1))),
-         _body_or_nil(a[2:end], _bind(e, [v])))
+    n = compile_form(spec.args[2], e)
+    _nil_block(e) do be
+        Expr(:for, Expr(:(=), v, Expr(:call, :(:), 0, Expr(:call, :-, n, 1))),
+             _body_or_nil(a[2:end], _bind(be, [v])))
+    end
 end
 @special "dolist" a e begin
     _arity("dolist", a, 1, typemax(Int))
@@ -812,7 +1050,10 @@ end
     _islist(spec) && length(spec.args) in (2, 3) && spec.args[1] isa Symbol ||
         throw(CompileError("dolist: (var seq) expected"))
     v = kebab_to_snake(spec.args[1])
-    Expr(:for, Expr(:(=), v, Expr(:call, _R(@__MODULE__, :_seq), compile_form(spec.args[2], e))), _body_or_nil(a[2:end], _bind(e, [v])))
+    seq = compile_form(spec.args[2], e)
+    _nil_block(e) do be
+        Expr(:for, Expr(:(=), v, Expr(:call, _R(@__MODULE__, :_seq), seq)), _body_or_nil(a[2:end], _bind(be, [v])))
+    end
 end
 
 # ---- multiple values: a Tuple, with one value as itself and none as nil ----
@@ -856,6 +1097,127 @@ end
     fc = compile_form(a[1], e)
     Expr(:call, fc, (Expr(:..., Expr(:call, _R(@__MODULE__, :_mv_list), compile_form(x, e))) for x in a[2:end])...)
 end
+
+
+# (with-open-file (s path :direction :input|:output|:append [:if-exists ..]
+# [:if-does-not-exist ..]) body...): closes the file on exit, even on error.
+@special "with-open-file" a e begin
+    _arity("with-open-file", a, 1, typemax(Int))
+    spec = a[1]
+    _islist(spec) && length(spec.args) >= 2 && iseven(length(spec.args)) && spec.args[1] isa Symbol ||
+        throw(CompileError("with-open-file: (stream path [:key value]...) expected"))
+    v = kebab_to_snake(spec.args[1])
+    opts = spec.args[3:end]
+    all(j -> opts[j] isa QuoteNode, 1:2:length(opts)) ||
+        throw(CompileError("with-open-file: options must be keywords"))
+    pairs = [Expr(:call, :(=>), opts[j], compile_form(opts[j+1], e)) for j in 1:2:length(opts)]
+    body = Expr(:function, Expr(:tuple, v), _body_or_nil(a[2:end], _bind(e, [v])))
+    Expr(:call, _R(@__MODULE__, :_with_open_file), body, compile_form(spec.args[2], e), pairs...)
+end
+
+
+# ---- case / ecase / prog1 / prog2 / while / do ----------------------------
+
+_ecase_fail(v, keys) = throw(CompileError("ecase: no clause matches $(print_str(v)); expected one of $(keys)"))
+
+# eql on a literal key: symbols, characters and booleans by identity, bits numbers by === (so 1 and 1.0 differ, as in eql)
+function _key_test(t, k)
+    k isa Number && !isbits(k) ? Expr(:&&, Expr(:call, :(===), Expr(:call, :typeof, t), typeof(k)), Expr(:call, :isequal, t, k)) :
+        Expr(:call, :(===), t, k isa Symbol ? QuoteNode(k) : k)
+end
+
+function _case(name, a, e)
+    _arity(name, a, 1, typemax(Int))
+    t = _gensym("case_key")
+    keys = String[]
+    function build(clauses)
+        isempty(clauses) && return name == "ecase" ?
+            Expr(:call, _R(@__MODULE__, :_ecase_fail), t, join(keys, " ")) : nothing
+        cl = clauses[1]
+        _islist(cl) && !isempty(cl.args) || throw(CompileError("($name ...): invalid clause $(print_str(cl))"))
+        k, body = cl.args[1], cl.args[2:end]
+        if k === :otherwise || k === :t || k === true
+            name == "case" || throw(CompileError("ecase: otherwise/t clause is not allowed"))
+            length(clauses) == 1 || throw(CompileError("($name ...): $(print_str(k)) clause must be last"))
+            return _body_or_nil(body, e)
+        end
+        ks = _islist(k) ? k.args : (k === nothing ? Any[] : Any[k])
+        append!(keys, print_str(x) for x in ks)
+        rest = build(clauses[2:end])
+        isempty(ks) && return rest
+        tests = [_key_test(t, x) for x in ks]
+        c = foldl((x, y) -> Expr(:||, x, y), tests)
+        Expr(:if, c, _body_or_nil(body, e), rest)
+    end
+    Expr(:let, Expr(:block, Expr(:(=), t, compile_form(a[1], e))), Expr(:block, build(a[2:end])))
+end
+@special "case" a e _case("case", a, e)
+@special "ecase" a e _case("ecase", a, e)
+
+@special "prog1" a e begin
+    _arity("prog1", a, 1, typemax(Int))
+    t = _gensym("prog1_val")
+    Expr(:let, Expr(:block, Expr(:(=), t, compile_form(a[1], e))),
+         Expr(:block, (compile_form(x, e) for x in a[2:end])..., t))
+end
+@special "prog2" a e begin
+    _arity("prog2", a, 2, typemax(Int))
+    t = _gensym("prog2_val")
+    Expr(:block, compile_form(a[1], e),
+         Expr(:let, Expr(:block, Expr(:(=), t, compile_form(a[2], e))),
+              Expr(:block, (compile_form(x, e) for x in a[3:end])..., t)))
+end
+
+@special "while" a e begin
+    _arity("while", a, 1, typemax(Int))
+    _nil_block(e) do be
+        Expr(:block, Expr(:while, _test(compile_form(a[1], be)), _body_or_nil(a[2:end], be)), nothing)
+    end
+end
+
+# (do ((var init step)...) (end-test result...) body...); do* binds and steps in sequence
+function _do(name, a, e)
+    _arity(name, a, 2, typemax(Int))
+    star = name == "do*"
+    _islist(a[1]) || throw(CompileError("($name ...): binding list expected"))
+    _islist(a[2]) && !isempty(a[2].args) || throw(CompileError("($name ...): (end-test result...) expected"))
+    specs = map(a[1].args) do b
+        b isa Symbol && return (b, nothing, nothing)
+        _islist(b) && length(b.args) in 1:3 && b.args[1] isa Symbol ||
+            throw(CompileError("($name ...): invalid binding $(print_str(b))"))
+        (b.args[1], get(b.args, 2, nothing), length(b.args) == 3 ? b.args[3] : missing)
+    end
+    names = [kebab_to_snake(n) for (n, _, _) in specs]
+    env = e
+    assigns = Any[]
+    if star
+        for ((_, init, _), n) in zip(specs, names)
+            push!(assigns, Expr(:(=), n, compile_form(init, env)))
+            env = _bind(env, [n])
+        end
+    else
+        inits = [compile_form(i, e) for (_, i, _) in specs]
+        tmps = [_gensym(String(n)) for n in names]
+        append!(assigns, Expr(:(=), t, i) for (t, i) in zip(tmps, inits))
+        env = _bind(e, names)
+        # let is sequential in Julia: bind through temporaries, then the names
+        append!(assigns, Expr(:(=), n, t) for (n, t) in zip(names, tmps))
+    end
+    stepped = [(n, s) for (n, (_, _, s)) in zip(names, specs) if s !== missing]
+    steps = if star
+        Any[Expr(:(=), n, compile_form(s, env)) for (n, s) in stepped]
+    else
+        ts = [_gensym("step") for _ in stepped]
+        Any[[Expr(:(=), t, compile_form(s, env)) for (t, (_, s)) in zip(ts, stepped)]...,
+            [Expr(:(=), n, t) for ((n, _), t) in zip(stepped, ts)]...]
+    end
+    end_test, results = a[2].args[1], a[2].args[2:end]
+    loop = Expr(:while, Expr(:call, :!, _test(compile_form(end_test, env))),
+                Expr(:block, _body_or_nil(a[3:end], env), steps...))
+    Expr(:let, Expr(:block, assigns...), Expr(:block, loop, _body_or_nil(results, env)))
+end
+@special "do" a e _do("do", a, e)
+@special "do*" a e _do("do*", a, e)
 
 @special "apply" a e begin
     _arity("apply", a, 2, typemax(Int))

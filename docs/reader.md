@@ -73,8 +73,9 @@ nested.
 ### What does not exist
 
 Only the `#` dispatches above exist. Clojure's `#{}`, `#_`, `#?`, `#(` as an
-anonymous function, `^`, the `@` deref, `~` and `~@` do not exist; `#+`, `#-`,
-`#.` and `#p` are left out of v1. All of them give a `ReaderError`.
+anonymous function, `^`, the `@` deref, `~` and `~@` do not exist; `#.` and `#p` are
+left out of v1. All of them give a `ReaderError`. (`#+` and `#-` do exist: see
+`Lia.FEATURES`.)
 
 ## kebab-case and snake_case
 

@@ -153,8 +153,26 @@ errpos(s) = try rse(s); nothing catch e; e isa ReaderError ? (e.line, e.col) : n
         @test_throws ReaderError rse("#{1}")
         @test_throws ReaderError rse("#_ x")
         @test_throws ReaderError rse("#?(:clj 1)")
-        @test_throws ReaderError rse("#+sbcl x")
+        @test_throws ReaderError rse("#+sbcl")
         @test_throws ReaderError rse("#.x")
         @test_throws ReaderError rse("#")
     end
+end
+
+@testset "reader edge: #+ and #- corners" begin
+    @test rs("(a #+nope b)") == L(:a)
+    @test rs("(a #-julia b)") == L(:a)
+    @test rs("(a #+nope \"str ) (\" b)") == L(:a, :b)
+    @test rs("(a #+nope ; comment\n x b)") == L(:a, :b)
+    @test rs("(a #+nope (b (c d)) e)") == L(:a, :e)
+    @test rs("(a #+julia #| c |# b)") == L(:a, :b)
+    @test rs("(a #+ #| c |# julia b)") == L(:a, :b)
+    @test rs("(a #+nope #| c |# x b)") == L(:a, :b)
+    @test rs("(a #-nope #-nope b)") == L(:a, :b)
+    @test rs("(a #+(not (not julia)) b)") == L(:a, :b)
+    @test rs("(a #+(and julia (or nope lia)) b)") == L(:a, :b)
+    v = "julia-$(VERSION.major).$(VERSION.minor)"
+    @test rs("(a #+$v b)") == L(:a, :b)
+    @test rs("(a #+julia-0.1 b)") == L(:a)
+    @test rs("(a #+unix b)") == (Sys.isunix() ? L(:a, :b) : L(:a))
 end
