@@ -68,15 +68,15 @@ becomes `α`. Details in [docs/repl.md](docs/repl.md).
 An example. Save it as `ciencia.lisp`:
 
 ```lisp
-(defvar *x* #(1.0 2.0 3.0 4.0))
+(defvar *x* [1.0 2.0 3.0 4.0])
 (defparameter *y* (mapv * 2 *x*))        ; broadcasting: 2 .* x
 (format t "~a~%" (dot *x* *y*))          ; 60.0
 (format t "~a~%" (mean *y*))             ; 5.0
 
 (defun normaliza (v) (mapv / v (norm v)))
-(format t "~a~%" (normaliza #(3.0 4.0))) ; #(0.6 0.8)
+(format t "~a~%" (normaliza [3.0 4.0])) ; [0.6 0.8]
 
-(let ((m #2A((1.0 2.0) (3.0 4.0))))
+(let ((m (matrix [[1.0 2.0] [3.0 4.0]])))
   (setf (aref m 1 1) 10.0)               ; Julia indices, starting at 1
   (format t "~a~%" (det m)))
 ```
@@ -90,8 +90,8 @@ lia> (defun dobro (x) (* 2 x))
 dobro
 lia> (dobro 21)
 42
-lia> (mapv dobro #(1 2 3))
-#(2 4 6)
+lia> (mapv dobro [1 2 3])
+[2 4 6]
 ```
 
 ### User packages (like a venv)
@@ -163,10 +163,10 @@ operators (`.+`) in symbols.
 | `Plot:plot` | `Plot.plot` (qualified module access) |
 | `x::T` | type annotation |
 | `@time`, `@inbounds` | Julia macros, passed through |
-| `#(1 2 3)` | `Vector` |
-| `#2A((1 2) (3 4))` | `Matrix` |
+| `[1 2 3]` | `Vector` |
+| `(matrix [[1 2] [3 4]])` | `Matrix` |
 | `{:k 1}` | `Dict` |
-| `#c(1 2)` | `Complex` |
+| `(complex 1 2)` | `Complex` |
 | `#xFF` `#b101` `#o17` | integers in base 16, 2 and 8 |
 | `#\a` | `Char` |
 | `#'f` | `f` |
@@ -174,9 +174,10 @@ operators (`.+`) in symbols.
 | `#+linux x`, `#-linux x` | reads `x` only if the feature is (not) present |
 | `#.(+ 1 2)` | evaluates while reading: `3` (REPL and `-e` only, see [security](docs/reader.md#-read-eval)) |
 
-There is no `[ ]`: vectors are `#( )`. Other `#` dispatches and reader
-macros (`#{}`, `#_`, `#?`, `#()` as an anonymous function, `^`, `@`, `~`, `~@`)
-do not exist. Details in [docs/reader.md](docs/reader.md).
+`[ ]` is also accepted as a parameter or binding list: `(defun f [x y] ...)`,
+`(let [a 1 b 2] ...)`. `#(...)`, `#nA(...)` and `#c(...)` no longer exist. Other `#`
+dispatches and reader macros (`#{}`, `#_`, `#?`, `^`, `@`, `~`, `~@`) do not
+exist either. Details in [docs/reader.md](docs/reader.md).
 
 ### Forms
 
@@ -207,7 +208,7 @@ Julia's dot syntax, with loop fusion and Julia's semantics (including
 `DimensionMismatch` for incompatible sizes):
 
 ```lisp
-(mapv + #(1 2 3) #(10 20 30))     ; (+).(a, b)  => #(11 22 33)
+(mapv + [1 2 3] [10 20 30])     ; (+).(a, b)  => [11 22 33]
 (mapv sin x)                      ; sin.(x)
 (mapv * m 2)                      ; works with matrices; the scalar is broadcast
 ```

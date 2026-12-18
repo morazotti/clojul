@@ -25,10 +25,8 @@ column. Readers are case-sensitive and accept Unicode in symbols and strings.
 | `Plot:plot` | `Expr(:., :Plot, QuoteNode(:plot))`; `A:B:c` nests |
 | `x::T` | `(:: x T)`; `::T` becomes `(:: T)`; a lone `::` is a symbol |
 | `(f a b)` | `Expr(:list, :f, :a, :b)`; `()` is `Expr(:list)` |
-| `#(1 2 3)` | `Vector{Any}` |
-| `#2A((1 2) (3 4))` | `Array{Any,2}`, row by row; rows can be lists or `#( )` |
+| `[1 2 3]` | `Vector{Any}`; elements are forms; also the parameter and binding lists (see below) |
 | `{:k 1 "a" 2}` | `Dict{Any,Any}`; keys are read as forms (`:k` becomes `QuoteNode`) |
-| `#c(1 2)` | `Complex` |
 | `#xFF`, `#b101`, `#o17` | integers in base 16, 2 and 8 |
 | `#\a`, `#\Space` | `Char` |
 | `#'f` | `f` (Lisp-1: `#'f` is the same as `f`) |
@@ -36,7 +34,17 @@ column. Readers are case-sensitive and accept Unicode in symbols and strings.
 | `"text"` | `String` |
 | `@time`, `@inbounds` | ordinary symbol; the reader does not interpret Julia macros |
 
-There is no `[ ]`: use `#( )` for vectors; `[` and `]` give a `ReaderError`.
+### Brackets
+
+`[a b c]` is a vector. In the parameter or binding position of `lambda`, `defun`,
+`defmacro`, `defgeneric`, `defmethod`, `let`, `let*`, `dolist`, `dotimes`,
+`multiple-value-bind`, `do` and `do*`, the compiler reads it as a list, so
+`(defun f [x y] ...)` and `(lambda [x] ...)` work. In `let` and `let*`, `[x 1 y 2]`
+is the same as `((x 1) (y 2))`. The parenthesised forms are still accepted.
+
+Matrices and complex numbers have no `#` syntax: write `(matrix [[1 2] [3 4]])` and
+`(complex 1 2)`. `#(...)`, `#nA(...)` and `#c(...)` give a `ReaderError` that points to
+these. Vectors print as `[1 2 3]` and matrices as `(matrix [[1 2] [3 4]])`.
 
 ### Quote and quasiquote
 
@@ -90,8 +98,8 @@ expression is a `ReaderError`.
 
 ### What does not exist
 
-Only the `#` dispatches above exist. `#{}`, `#_`, `#?`, `#(` as an
-anonymous function, `^`, the `@` deref, `~` and `~@` do not exist, nor do
+Only the `#` dispatches above exist. `#{}`, `#_`, `#?`, `#(` (it was the vector
+syntax and is now an error), `#nA(...)`, `#c(...)`, `^`, the `@` deref, `~` and `~@` do not exist, nor do
 `#p` (pathnames), `#S(...)` and user-defined reader macros
 (`set-macro-character`, `set-dispatch-macro-character`). All of them give a
 `ReaderError`. (`#+`, `#-` and `#.` do exist.)

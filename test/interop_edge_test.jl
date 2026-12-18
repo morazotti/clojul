@@ -9,7 +9,7 @@ using Lia
         @test ev("Base.Math:pi") == π
         @test ev("(Base:max 1 2 3)") == 3
         @test ev("(Base.Math:cos 0.0)") == 1.0
-        @test ev("(map Base:abs #(-1 2 -3))") == [1, 2, 3]
+        @test ev("(map Base:abs [-1 2 -3])") == [1, 2, 3]
         @test ev("(Base:string 1 2)") == "12"
         @test ev("Base:Int") === Int
         @test ev("Base.Math:sin") === sin
@@ -35,7 +35,7 @@ using Lia
         @test ev("(julia-type (vector (vector double-float)))") === Vector{Vector{Float64}}
         @test ev("(julia-type (array double-float (* *)))") === Matrix{Float64}
         @test ev("(julia-type Int)") === Int
-        @test ev("(isa #(1.0 2.0) (julia-type (vector double-float)))")
+        @test ev("(isa [1.0 2.0] (julia-type (vector double-float)))")
         @test_throws Lia.CompileError ev("(julia-type a b)")
     end
 
@@ -48,7 +48,7 @@ using Lia
         # error inside a defined function: also UndefinedSymbolError
         @test_throws Lia.UndefinedSymbolError ev("(defun f () (naoexiste 1)) (f)")
         # other Julia errors are not masked
-        @test_throws BoundsError ev("(aref #(1 2) 5)")
+        @test_throws BoundsError ev("(aref [1 2] 5)")
         @test_throws DomainError ev("(Base:sqrt -1.0)")
         @test !(try ev("(Base:sqrt -1.0)") catch e e end isa Lia.UndefinedSymbolError)
     end

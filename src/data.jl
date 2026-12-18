@@ -5,8 +5,8 @@
 #   symbol     foo, foo-bar, +, ->     Symbol
 #   :alpha                             QuoteNode(:alpha) (evaluates to the Symbol)
 #   (f a b)                            Expr(:list, :f, :a, :b)
-#   #(1 2 3)                           Vector{Any}
-#   #2A((1 2) (3 4))                   Array{Any,2}
+#   [1 2 3]                            Vector{Any}
+#   (matrix [[1 2] [3 4]])             Matrix (built by `matrix`)
 #   {:k v}                             Dict{Any,Any} (keys read as forms)
 #   Plot:plot                          Expr(:., :Plot, QuoteNode(:plot))
 #   x::T                               Expr(:list, :(::), :x, :T)
@@ -60,7 +60,7 @@ print_str(io::IO, x::AbstractString) = print(io, '"', _str_escape(x), '"')
 print_str(io::IO, x::Char) = print(io, "#\\", get(CHAR_NAMES, x, string(x)))
 print_str(io::IO, x::Symbol) = print(io, x)
 print_str(io::IO, x::QuoteNode) = (print(io, ':'); print_str(io, x.value))
-print_str(io::IO, x::AbstractVector) = _print_seq(io, "#(", x, ")")
+print_str(io::IO, x::AbstractVector) = _print_seq(io, "[", x, "]")
 function print_str(io::IO, x::AbstractDict)
     print(io, '{')
     first = true
@@ -71,20 +71,12 @@ function print_str(io::IO, x::AbstractDict)
     end
     print(io, '}')
 end
-function print_str(io::IO, x::AbstractArray)
-    n = ndims(x)
-    print(io, '#', n, 'A')
-    _print_nd(io, x, n, ())
-end
-function _print_nd(io::IO, x, depth, idx)
-    depth == 0 && return print_str(io, x[idx...])
-    print(io, '(')
-    for i in axes(x, ndims(x) - depth + 1)
-        i == first(axes(x, ndims(x) - depth + 1)) || print(io, ' ')
-        _print_nd(io, x, depth - 1, (idx..., i))
-    end
+function print_str(io::IO, x::AbstractMatrix)
+    print(io, "(matrix ")
+    _print_seq(io, "[", (collect(r) for r in eachrow(x)), "]")
     print(io, ')')
 end
+print_str(io::IO, x::AbstractArray) = show(io, x)
 const QUOTE_PREFIX = Dict(:quote => "'", :quasiquote => "`", :unquote => ",", :unquote_splice => ",@")
 
 function print_str(io::IO, x::Expr)

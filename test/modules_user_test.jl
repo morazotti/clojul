@@ -30,7 +30,7 @@ using Lia
 
         # file
         f = joinpath(tmp, "a.lisp")
-        write(f, "(import-julia Fake0ka :as f)\n(println (f:dobro 5))\n(using Statistics)\n(println (mean #(1 2 3)))\n")
+        write(f, "(import-julia Fake0ka :as f)\n(println (f:dobro 5))\n(using Statistics)\n(println (mean [1 2 3]))\n")
         ok, out = run_lia(f)
         @test ok && occursin("10", out) && occursin("2.0", out)
 

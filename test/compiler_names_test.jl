@@ -52,7 +52,7 @@ using Lia
         @test [f() for (_, f) in sort!(collect(ev("*fs*", env)); by=first)] == [0, 10, 20]
         # modifying the variable afterwards does not affect the next iteration's capture
         ev("(defparameter *gs* (make-hash-table))", env)
-        ev("(dolist (x #(:a :b)) (setf (gethash x *gs*) (lambda () x)) (setf x :z))", env)
+        ev("(dolist (x [:a :b]) (setf (gethash x *gs*) (lambda () x)) (setf x :z))", env)
         @test sort!([f() for (_, f) in ev("*gs*", env)]) == [:z, :z]
         # lambda inside let inside the loop captures both
         @test ev("(let ((out (make-hash-table))) (dotimes (i 2) (let ((j (* i 5))) (setf (gethash i out) (lambda () (+ i j))))) (+ ((gethash 0 out)) ((gethash 1 out))))") == 6
@@ -67,7 +67,7 @@ using Lia
         @test ev("(let* ((x 1) (x (+ x 1)) (x (* x 3))) x)") == 6
         # lambda parameter shadows the local, and dotimes shadows both
         @test ev("(let ((i 100)) (dotimes (i 2)) i)") == 100
-        @test ev("(let ((x 1)) (dolist (x #(5 6)) x) x)") == 1
+        @test ev("(let ((x 1)) (dolist (x [5 6]) x) x)") == 1
         # local named like a special form shadows the form
         @test ev("(let ((list (lambda (a) a))) (list 3))") == 3
         @test ev("(let ((when (lambda (a b) (+ a b)))) (when 1 2))") == 3
@@ -76,7 +76,7 @@ using Lia
     end
 
     @testset "setf: Expr shape" begin
-        @test cmp("(let ((v #(1 2))) (setf (aref v 1) 9))").args[2].args[end] ==
+        @test cmp("(let ((v [1 2])) (setf (aref v 1) 9))").args[2].args[end] ==
               Expr(:(=), Expr(:ref, :v, 1), 9)
         ex = cmp("(setf (gethash :k h) 1)")
         @test ex == Expr(:(=), Expr(:ref, :h, QuoteNode(:k)), 1)

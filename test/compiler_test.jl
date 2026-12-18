@@ -9,13 +9,34 @@ using Lia
         Lia.eval_string(src, env)
     end
 
+    @testset "square brackets" begin
+        @test ev("[1 (+ 1 1) 3]") == [1, 2, 3]
+        @test ev("((lambda [x y] (+ x y)) 1 2)") == 3
+        @test ev("((lambda [x &optional (y 10)] (+ x y)) 1)") == 11
+        @test evs("(defun f [x y] (* x y)) (f 3 4)") == 12
+        @test evs("(defmacro twice [x] `(+ ,x ,x)) (twice 4)") == 8
+        @test evs("(defgeneric g [x]) (defmethod g [(x Int)] (+ x 1)) (g 1)") == 2
+        @test ev("(let [x 1 y 2] (+ x y))") == 3
+        @test ev("(let* [x 1 y (+ x 1)] (* x y))") == 2
+        @test ev("(let [(x 1) (y 2)] (+ x y))") == 3        # list bindings inside brackets
+        @test ev("(let ((x 1) (y 2)) (+ x y))") == 3        # parentheses still accepted
+        @test ev("(let [] 5)") == 5
+        @test_throws Lia.CompileError ev("(let [x 1 y] x)")
+        @test ev("(let [s 0] (dolist [i [1 2 3]] (setq s (+ s i))) s)") == 6
+        @test ev("(let [s 0] (dotimes [i 4] (setq s (+ s i))) s)") == 6
+        @test ev("(do [(i 0 (+ i 1))] ((= i 3) i))") == 3
+        @test ev("(matrix [[1 2 3] [4 5 6]])") == [1 2 3; 4 5 6]
+        @test_throws ArgumentError ev("(matrix [[1 2] [3]])")
+        @test ev("(complex 1 2)") === Complex(1, 2)
+    end
+
     @testset "atoms and collections" begin
         @test ev("42") == 42 && ev("\"s\"") == "s" && ev("nil") === nothing
         @test ev(":k") === :k && ev("'x") === :x && ev("t") === true
         @test ev("'(a b)") == read_string("(a b)")
-        @test ev("#(1 (+ 1 1) 3)") == [1, 2, 3]
+        @test ev("[1 (+ 1 1) 3]") == [1, 2, 3]
         @test ev("{:a 1 :b (+ 1 1)}") == Dict(:a => 1, :b => 2)
-        @test ev("#2A((1 2) (3 4))") == [1 2; 3 4]
+        @test ev("(matrix [[1 2] [3 4]])") == [1 2; 3 4]
         @test ev("()") === nothing
     end
 
@@ -45,7 +66,7 @@ using Lia
         # let is parallel, let* sequential
         @test ev("(let ((x 1)) (let ((x 2) (y x)) (+ (* 10 x) y)))") == 21
         @test ev("(let ((x 1)) (let* ((x 2) (y x)) (+ (* 10 x) y)))") == 22
-        @test ev("(let ((a 1) (b 2)) (let ((a b) (b a)) #(a b)))") == [2, 1]
+        @test ev("(let ((a 1) (b 2)) (let ((a b) (b a)) [a b]))") == [2, 1]
         @test_throws Lia.CompileError ev("(let (1) 2)")
     end
 
@@ -92,8 +113,8 @@ using Lia
         @test e("*n*") == 6
         @test e("(let ((x 1)) (setf x 2) x)") == 2
         @test e("(let ((a 1) (b 2)) (setf a 10 b 20) (+ a b))") == 30
-        @test e("(let ((v #(1 2 3))) (setf (aref v 2) 9) v)") == [1, 9, 3]
-        @test e("(let ((m #2A((1 2) (3 4)))) (setf (aref m 2 1) 0) m)") == [1 2; 0 4]
+        @test e("(let ((v [1 2 3])) (setf (aref v 2) 9) v)") == [1, 9, 3]
+        @test e("(let ((m (matrix [[1 2] [3 4]]))) (setf (aref m 2 1) 0) m)") == [1 2; 0 4]
         @test e("(let ((h (make-hash-table))) (setf (gethash :a h) 1) (gethash :a h))") == 1
         @test e("(setf (gethash 1 (make-hash-table)) 5)") == 5
         @test_throws Lia.CompileError e("(setf (foo 1) 2)")
@@ -114,7 +135,7 @@ using Lia
         @test ev("(-> 5 (- 2) (* 10))") == 30
         @test ev("(->> 5 (- 2) (* 10))") == -30
         @test ev("(-> 4 sqrt)") == 2.0
-        @test ev("(->> #(1 2 3) (map (lambda (x) (* x x))) (apply +))") == 14
+        @test ev("(->> [1 2 3] (map (lambda (x) (* x x))) (apply +))") == 14
         @test_throws Lia.CompileError ev("(->)")
     end
 
@@ -125,7 +146,7 @@ using Lia
         @test e("(my-unless false 1 2)") == 2
         @test e("(my-unless true 1 2)") === nothing
         e("(defmacro swap (a b) (let ((tmp (gensym \"tmp\"))) `(let ((,tmp ,a)) (setf ,a ,b) (setf ,b ,tmp))))")
-        @test e("(let ((x 1) (y 2)) (swap x y) #(x y))") == [2, 1]
+        @test e("(let ((x 1) (y 2)) (swap x y) [x y])") == [2, 1]
         # macros use functions defined earlier
         e("(defun dobra (x) (* 2 x))")
         e("(defmacro dobrado (x) (dobra x))")
@@ -141,9 +162,9 @@ using Lia
         @test Lia.macroexpand_form(read_string("(my-unless a b)"), env) isa Expr
         @test_throws Lia.CompileError e("(swap 1)")
         # nested quasiquote and vector
-        @test e("`#(1 ,(+ 1 1))") == [1, 2]
+        @test e("`[1 ,(+ 1 1)]") == [1, 2]
         @test e("`(a ,(+ 1 2))") == read_string("(a 3)")
-        @test e("`(a ,@#(1 2) b)") == read_string("(a 1 2 b)")
+        @test e("`(a ,@[1 2] b)") == read_string("(a 1 2 b)")
         @test e("`(a `(b ,(c ,(+ 1 2))))") == read_string("(a `(b ,(c 3)))")
         @test_throws Lia.CompileError e(",x")
     end
@@ -154,7 +175,7 @@ using Lia
         # each iteration captures its own value
         e("(defun fecha () (let ((fs (make-hash-table))) (dotimes (i 3) (setf (gethash i fs) (lambda () i))) fs))")
         @test [f() for (_, f) in sort!(collect(e("(fecha)")); by=first)] == [0, 1, 2]
-        @test e("(let ((acc (make-hash-table))) (dolist (x #(10 20)) (setf (gethash x acc) (lambda () x))) (+ ((gethash 10 acc)) ((gethash 20 acc))))") == 30
+        @test e("(let ((acc (make-hash-table))) (dolist (x [10 20]) (setf (gethash x acc) (lambda () x))) (+ ((gethash 10 acc)) ((gethash 20 acc))))") == 30
         @test e("(let ((s 0)) (dotimes (i 5) (setf s (+ s i))) s)") == 10
         # shadowing
         @test e("(let ((x 1)) (let ((x (+ x 1))) (let ((x (* x 10))) x)))") == 20
@@ -166,19 +187,19 @@ using Lia
         @test ev("(@inline (+ 1 2))") == 3
         @test ev("(Base.sqrt 16)") == 4.0
         @test ev("(Base:sqrt 16)") == 4.0
-        @test ev("(.+ #(1 2) #(3 4))") == [4, 6]
+        @test ev("(.+ [1 2] [3 4])") == [4, 6]
         @test ev("(expt 2 10)") == 1024
-        @test ev("(apply max #(1 5 3))") == 5
-        @test ev("(apply + 1 2 #(3 4))") == 10
+        @test ev("(apply max [1 5 3])") == 5
+        @test ev("(apply + 1 2 [3 4])") == 10
     end
 end
 
 @testset "call kwargs: (f a :k v)" begin
     ev(s, env=new_env()) = eval_string(s, env)
-    @test ev("(sort #(3 1 2) :rev t)") == [3, 2, 1]
-    @test ev("(sort #(3 1 2) > :rev t)") == [1, 2, 3]
-    @test ev("(sort #(-3 1 2) :by abs)") == [1, 2, -3]
-    @test ev("(Base.sum #(1 2 3) :init 10)") == 16
+    @test ev("(sort [3 1 2] :rev t)") == [3, 2, 1]
+    @test ev("(sort [3 1 2] > :rev t)") == [1, 2, 3]
+    @test ev("(sort [-3 1 2] :by abs)") == [1, 2, -3]
+    @test ev("(Base.sum [1 2 3] :init 10)") == 16
     env = new_env()
     ev("(defun g (&key (a 1) (b 2)) (list a b))", env)
     @test ev("(g :b 5)", env) == Expr(:list, 1, 5)

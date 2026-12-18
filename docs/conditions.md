@@ -27,7 +27,7 @@ first matching clause runs. `(var)` can be `()` when the condition is unused.
 (handler-case (error "bad value: ~a" 42)
   (error (e) (format nil "caught: ~a" e)))      ;=> "caught: bad value: 42"
 (handler-case (div 1 0) (division-by-zero () :div0))   ;=> :div0
-(handler-case (aref #(1 2) 5) (index-error () :oob))   ;=> :oob
+(handler-case (aref [1 2] 5) (index-error () :oob))   ;=> :oob
 ```
 
 A clause type is a condition name, `(or type...)`, `t`, or the name of a Julia

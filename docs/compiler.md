@@ -36,7 +36,7 @@ across calls to keep definitions. Invalid-form errors are `CompileError`.
 - Symbols starting with `@` are Julia macros: `(@time (f x))` calls `@time`.
 - `(:k map)` and `(:k map default)` look up the key in a `Dict`:
   `(:b {:a 1} 0)` gives `0`.
-- `#(...)` and `#nA(...)` become a vector and a matrix; `{...}` becomes a `Dict`.
+- `[...]` and `#nA(...)` become a vector and a matrix; `{...}` becomes a `Dict`.
 
 ## Forms
 
@@ -104,7 +104,7 @@ functions such as `sort` take keywords from Lisp:
 
 ```lisp
 (g :b 5)                 ; g(b=5)
-(sort #(3 1 2) :rev t)   ; => [3, 2, 1]
+(sort [3 1 2] :rev t)   ; => [3, 2, 1]
 ```
 
 - The keyword section starts at the first literal keyword among the arguments and
@@ -132,7 +132,7 @@ Types are written as in Common Lisp and translated to Julia types. They go in
 (defun g (x y)
   (declare (type double-float x y))  ; same as x::Float64, y::Float64
   (+ x y))
-(let ((n 0) (v #(1.0 2.0)))
+(let ((n 0) (v [1.0 2.0]))
   (declare (type fixnum n) (type (vector double-float) v))
   ...)
 ```
@@ -426,7 +426,7 @@ pi                          ;=> π
 (parse Int "42")            ;=> 42     Int is the type, as a value
 (Base.Math:sin 1.0)         ; Mod:name, with a dotted module path
 Base.Math:pi                ; a value in a module
-(map Base:abs #(-1 2))      ; a function as a value
+(map Base:abs [-1 2])      ; a function as a value
 ```
 
 - `Mod:name` and `A.B:name` refer to `name` inside the module. The name is kept
@@ -473,17 +473,17 @@ raises `ModuleLoadError` naming it. Module names are literal (`A.B` allowed).
 Julia's dot syntax:
 
 ```lisp
-(mapv + #(1 2 3) #(10 20 30))        ;=> [11, 22, 33]    (+).(a, b)
+(mapv + [1 2 3] [10 20 30])        ;=> [11, 22, 33]    (+).(a, b)
 (mapv sin x)                         ; sin.(x)
 (map 'vector f a b)                  ; f.(a, b), same as (mapv f a b)
-(mapv + #(1 2 3) 1)                  ;=> [2, 3, 4]       scalar is broadcast
-(mapv + #(1 2) (mapv * #(3 4) #(5 6)))   ;=> [16, 26]
+(mapv + [1 2 3] 1)                  ;=> [2, 3, 4]       scalar is broadcast
+(mapv + [1 2] (mapv * [3 4] [5 6]))   ;=> [16, 26]
 ```
 
 - The function can be an operator, a Julia function, a local or a `lambda`:
-  `(mapv (lambda (x) (* x x)) #(1 2 3))`. `=` and `/=` stand for `==` and `!=`.
+  `(mapv (lambda (x) (* x x)) [1 2 3])`. `=` and `/=` stand for `==` and `!=`.
 - Nested calls fuse into a single loop, as in Julia.
-- Works with matrices: `(mapv + #2A((1 2) (3 4)) 1)` gives `[2 3; 4 5]`.
+- Works with matrices: `(mapv + (matrix [[1 2] [3 4]]) 1)` gives `[2 3; 4 5]`.
 - Incompatible sizes give Julia's `DimensionMismatch`.
 - Scalars only do not error: `(mapv + 1 2)` is `3`.
 - `(map f coll)`, without `'vector`, is still Julia's `map`. Another result

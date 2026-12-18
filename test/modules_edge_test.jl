@@ -7,7 +7,7 @@ using LinearAlgebra, Statistics
     msg(src) = try ev(src); "" catch e; sprint(showerror, e) end
 
     # alias of a stdlib module and of a dotted submodule
-    @test ev("(import-julia Statistics :as st) (st:mean #(1.0 2.0 3.0))") == 2.0
+    @test ev("(import-julia Statistics :as st) (st:mean [1.0 2.0 3.0])") == 2.0
     @test ev("(import-julia Base.Math :as m) (m:sin 0.0)") == 0.0
 
     # re-importing with the same alias is idempotent; the alias is the module itself
@@ -15,25 +15,25 @@ using LinearAlgebra, Statistics
     ev("(import-julia LinearAlgebra :as la)", env)
     @test ev("(import-julia LinearAlgebra :as la)", env) isa Module
     @test ev("la", env) === parentmodule(LinearAlgebra.norm)
-    @test ev("(la:norm #(3.0 4.0))", env) == 5.0
+    @test ev("(la:norm [3.0 4.0])", env) == 5.0
 
     # alias used as a function value
-    @test ev("(import-julia LinearAlgebra :as la) (let ((f la:norm)) (f #(6.0 8.0)))") == 10.0
+    @test ev("(import-julia LinearAlgebra :as la) (let ((f la:norm)) (f [6.0 8.0]))") == 10.0
 
     # isolation: alias/using of one env does not leak into another
-    @test_throws Lia.UndefinedSymbolError ev("(la:norm #(3.0 4.0))")
+    @test_throws Lia.UndefinedSymbolError ev("(la:norm [3.0 4.0])")
     ev("(using LinearAlgebra (normalize))")
-    @test_throws Lia.UndefinedSymbolError ev("(normalize #(1.0))")
+    @test_throws Lia.UndefinedSymbolError ev("(normalize [1.0])")
 
     # using with a list of several names; only the listed ones come in
     env = Lia.new_env()
     ev("(using Statistics (mean median))", env)
-    @test ev("(median #(1 5 3))", env) == 3.0
-    @test ev("(mean #(2.0 4.0))", env) == 3.0
-    @test_throws Lia.UndefinedSymbolError ev("(quantile #(1.0 2.0) 0.5)", env)
+    @test ev("(median [1 5 3])", env) == 3.0
+    @test ev("(mean [2.0 4.0])", env) == 3.0
+    @test_throws Lia.UndefinedSymbolError ev("(quantile [1.0 2.0] 0.5)", env)
 
     # (using Mod) brings in everything exported
-    @test ev("(using Statistics) (mean #(2.0 4.0))") == 3.0
+    @test ev("(using Statistics) (mean [2.0 4.0])") == 3.0
 
     # missing module: clear error with the name (using, import-julia, submodule)
     @test occursin("NaoExisteXyz", msg("(import-julia NaoExisteXyz :as n)"))

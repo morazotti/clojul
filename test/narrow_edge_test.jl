@@ -87,8 +87,8 @@ using Lia
     end
 
     @testset "deep via Lia" begin
-        @test ev("(narrow (widen #(1 2.5)) :deep t)") isa Vector{Float64}
-        @test ev("(narrow (widen #(1 2.5)) :deep nil)") isa Vector{Float64}
+        @test ev("(narrow (widen [1 2.5]) :deep t)") isa Vector{Float64}
+        @test ev("(narrow (widen [1 2.5]) :deep nil)") isa Vector{Float64}
     end
 
     @testset "widen" begin
@@ -112,16 +112,16 @@ using Lia
     end
 
     @testset "BLAS" begin
-        @test ev("(norm (narrow (widen #(3 4))))") == 5.0
-        @test ev("(dot (narrow (widen #(1 2))) (narrow (widen #(3 4))))") == 11
+        @test ev("(norm (narrow (widen [3 4])))") == 5.0
+        @test ev("(dot (narrow (widen [1 2])) (narrow (widen [3 4])))") == 11
     end
 end
 
 @testset "coerce edge cases" begin
     ev(s, env=new_env()) = eval_string(s, env)
-    @test ev("(coerce #(1 2) '(vector double-float))") == [1.0, 2.0]
-    @test ev("(coerce #() '(vector double-float))") isa Vector{Float64}
-    @test_throws InexactError ev("(coerce #(1.5 2.5) '(vector fixnum))")
+    @test ev("(coerce [1 2] '(vector double-float))") == [1.0, 2.0]
+    @test ev("(coerce [] '(vector double-float))") isa Vector{Float64}
+    @test_throws InexactError ev("(coerce [1.5 2.5] '(vector fixnum))")
     @test ev("(coerce 1 'double-float)") === 1.0
     @test_throws ArgumentError ev("(coerce 3 '(nonexistent double-float))")
 end

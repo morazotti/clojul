@@ -39,6 +39,14 @@ _like(like, v::AbstractVector) = _islist(like) ? Expr(:list, v...) : v
 
 "(list a b ...): form (Expr :list). Meant for writing macros; for data use `vector`."
 list(xs...) = Expr(:list, xs...)
+"(matrix [[a b] [c d]]): Matrix from a vector of rows (all of the same length)."
+function matrix(rows)
+    rs = collect(_items(rows))
+    isempty(rs) && return Matrix{Any}(undef, 0, 0)
+    n = Base.length(_items(rs[1]))
+    all(r -> Base.length(_items(r)) == n, rs) || throw(ArgumentError("matrix: rows of different lengths"))
+    Base.stack([collect(_items(r)) for r in rs]; dims=1)
+end
 "(vector a b ...): Vector with the eltype inferred from the arguments."
 vector(xs...) = collect(xs)
 
