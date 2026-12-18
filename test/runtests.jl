@@ -67,6 +67,7 @@ using Lia
     include("repl_tty_test.jl")
     include("user_env_test.jl")
     include("pkgs_test.jl")
+    include("new_test.jl")
     include("install_test.jl")
     include("v2_integration_test.jl")
 end

@@ -273,6 +273,7 @@ usage: lia [--env=DIR] [options] [file.lisp [args...]]
   --read-eval        enables #. (read-eval) everywhere, files included
   --no-read-eval     disables #. everywhere (default: on in the REPL and -e, off in files)
   -i file.lisp       runs the file and enters the REPL
+  new NAME           creates a project folder (Project.toml, src/main.lisp, README.md)
   compile file.lisp [-o out.jl]
                      generates .jl modules (one per .lisp; (load ...) becomes include)
   --env=DIR          user package environment (else JULIA_PROJECT, else Project.toml
@@ -290,6 +291,7 @@ function main(args::AbstractVector{<:AbstractString}=ARGS)
     isempty(args) && (_interactive_repl(); return 0)
     a = args[1]
     a == "compile" && return compile_main(args[2:end])
+    a == "new" && return new_main(args[2:end])
     env = user_env()
     if a in ("-h", "--help")
         print(USAGE)

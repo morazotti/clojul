@@ -63,3 +63,17 @@ symbols or strings.
 
 They are ordinary Julia `Pkg` operations, so they need network access when
 they download, and print Pkg's usual messages.
+
+## New project
+
+`lia new NAME` creates a folder with a `Project.toml` (new UUID), `src/main.lisp`,
+`README.md` and `.gitignore`. It refuses an invalid name (letters, digits, `_`, `-`,
+starting with a letter) and a folder that already has files.
+
+```
+lia new analysis
+cd analysis && lia src/main.lisp      # prints "Hello from analysis!"
+```
+
+Since the folder has a `Project.toml`, `lia` run from it uses it as the user's
+environment, and `(lia--add Plots)` adds packages there.
