@@ -1,0 +1,9 @@
+name = "LiaDemo"
+uuid = "5a1d3c7e-2b64-4f0e-9a58-6c0d1e7b2f93"
+version = "0.1.0"
+
+[deps]
+Lia = "bec4d8c6-0c3c-47e3-b52e-7dacd1c71795"
+
+[sources]
+Lia = {path = "../.."}

@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# lia [--env=DIR] [file.lisp | -e EXPR | -i file.lisp]; with no arguments it opens the REPL.
+#
+# The user's environment (like a venv) is stacked on LOAD_PATH after Lia's own, via
+# LIA_USER_ENV. The first that exists wins: --env=DIR, JULIA_PROJECT (directory or
+# Project.toml; read here because --project below overrides it), Project.toml or
+# JuliaProject.toml in the current directory. With none, Lia uses Julia's global
+# environment (@v#.#). Lia's Project.toml and Manifest.toml are never touched.
+root="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+
+env_dir=""
+if [[ "${1:-}" == --env=* ]]; then
+    env_dir="${1#--env=}"
+    if [[ ! -d "$env_dir" ]]; then
+        echo "lia: --env: not a directory: $env_dir" >&2
+        exit 2
+    fi
+    shift
+elif [[ "${1:-}" == "--env" ]]; then
+    echo "lia: use --env=DIR" >&2
+    exit 2
+fi
+if [[ -z "$env_dir" && -n "${JULIA_PROJECT:-}" && "$JULIA_PROJECT" != @* ]]; then
+    if [[ -d "$JULIA_PROJECT" ]]; then
+        env_dir="$JULIA_PROJECT"
+    elif [[ -f "$JULIA_PROJECT" ]]; then
+        env_dir="$(dirname "$JULIA_PROJECT")"
+    fi
+fi
+if [[ -z "$env_dir" && ( -f Project.toml || -f JuliaProject.toml ) ]]; then
+    env_dir="."
+fi
+if [[ -n "$env_dir" ]]; then
+    env_dir="$(cd "$env_dir" && pwd)"
+fi
+
+export LIA_USER_ENV="$env_dir"
+exec julia --startup-file=no --project="$root" -e 'using Lia; exit(Lia.main(ARGS))' -- "$@"

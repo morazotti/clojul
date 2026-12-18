@@ -1,0 +1,522 @@
+# Compiler
+
+The compiler converts a form read by the [reader](reader.md) into a Julia `Expr`,
+directly, with no intermediate tree. The language is Lisp-1 (functions and
+variables in the same namespace, no `funcall`) with lexical scope, Julia's.
+
+> Functions such as `list`, `mapcar` and `reduce` come from the [core](core.md).
+> `loop` is in [loop.md](loop.md), conditions and restarts in
+> [conditions.md](conditions.md), and the `lia--add` family in
+> [packages.md](packages.md).
+
+```julia
+using Lia
+
+env = new_env()                          # new module, with the core imported
+eval_string("(defun dobro (x) (* 2 x)) (dobro 21)", env)   # => 42
+eval_form(read_string("(+ 1 2)"), env)   # evaluates a form
+compile_form(read_string("(+ 1 2)"), env)  # only the Expr: :(1 + 2)
+macroexpand_form(form, env)              # expands the form's top-level macro
+```
+
+`eval_string` evaluates the forms **one at a time**, in order: a `defmacro` or
+`defun` must be evaluated before the next form is compiled. Use the same `env`
+across calls to keep definitions. Invalid-form errors are `CompileError`.
+
+## Names
+
+- kebab-case becomes snake_case in Julia: `meu-nome` is `meu_nome`.
+- The user's name is kept in the generated code (no `#N` suffix); Julia's `let`
+  provides lexical scope, so shadowing works:
+  `(let ((x 1)) (let ((x 2)) x))` gives `2`.
+- `a.b.c` is qualified access (`a.b.c` in Julia); so is `Mod:name`.
+- `=`, `/=`, `eq`, `eql`, `equal` and `expt` become `==`, `!=`, `===`, `===`, `==` and `^`.
+- `t` is `true` and `nil` is `nothing`.
+- Only `nil` and `false` are falsy; any other value (including `0`) is truthy.
+- Symbols starting with `@` are Julia macros: `(@time (f x))` calls `@time`.
+- `(:k map)` and `(:k map default)` look up the key in a `Dict`:
+  `(:b {:a 1} 0)` gives `0`.
+- `#(...)` and `#nA(...)` become a vector and a matrix; `{...}` becomes a `Dict`.
+
+## Forms
+
+| Form | What it does |
+|-------|-----------|
+| `(quote x)` / `'x` | returns `x` unevaluated |
+| `(if test then [else])` | conditional |
+| `(progn f...)` | evaluates in order, returns the last |
+| `(when test f...)`, `(unless test f...)` | `if` without else, with a body |
+| `(and ...)`, `(or ...)`, `(not x)` | logical; `and`/`or` return the value, not just `t`/`nil` |
+| `(cond (test f...)... (t f...))` | several tests; `(cond (x))` returns the value of `x` |
+| `(let ((x 1) (y 2)) f...)` | **parallel** bindings: an init does not see the names of the same `let` |
+| `(let* ((x 1) (y (+ x 1))) f...)` | sequential bindings |
+| `(lambda (params) f...)` | anonymous function |
+| `(defun name (params) [doc] f...)` | defines a global function |
+| `(defmacro name (params) [doc] f...)` | defines a macro (see below) |
+| `(defvar name [value])` | global; only defines if it does not exist yet |
+| `(defparameter name [value])` | global; always redefines |
+| `(setf place value ...)`, `(setq ...)` | assigns, accepts several pairs |
+| `(dotimes (i n) f...)` | repeats with `i` from `0` to `n-1` |
+| `(dolist (x seq) f...)` | iterates over `seq`; `nil` is the empty list |
+| `(while test f...)` | repeats while `test` is truthy |
+| `(do ((var init [step])...) (test result...) f...)` | iterates with parallel steps; `do*` steps in sequence |
+| `(case key (keys f...)... (t f...))` | `keys` is one key or a list of keys, compared with `eql`; `t` or `otherwise` is the default; no match gives `nil` |
+| `(ecase key ...)` | like `case`, but an error when nothing matches |
+| `(prog1 a f...)`, `(prog2 a b f...)` | evaluate in order, return the first / second value |
+| `(block name f...)`, `(return-from name v)`, `(return v)` | see [block](#block-return-from-and-return) |
+| `(values a b...)`, `(multiple-value-bind ...)` | see [multiple values](#multiple-values) |
+| `(incf place [n])`, `(decf place [n])` | adds or subtracts (default 1) in place; works on any `setf` place |
+| `(loop ...)` | see [loop.md](loop.md) |
+| `(handler-case ...)`, `(restart-case ...)`... | see [conditions.md](conditions.md) |
+| `(with-open-file (s path ...) f...)` | see [files](#files) |
+| `(apply f a b seq)` | calls `f` with the arguments and the contents of `seq` |
+| `(make-hash-table)` | `Dict()` |
+| `(gethash key table [default])` | `get(table, key, default)`; without a default, `nil` |
+| `(-> x (f a) g)` | `(g (f x a))`: `x` goes in as the first argument |
+| `(->> x (f a) g)` | `(g (f a x))`: `x` goes in as the last argument |
+
+`let`, `lambda`, `dotimes` and `dolist` create a new variable on each iteration
+or call: a `lambda` created inside a loop captures that iteration's value, not a
+shared variable.
+
+### Parameter list
+
+```lisp
+(defun f (a &optional (b 10) &rest r) (tuple a b r))
+(f 1)           ;=> (1, 10, ())
+(f 1 2 3 4)     ;=> (1, 2, (3, 4))
+
+(defun g (&key (b 2)) b)
+(g)             ;=> 2
+```
+
+- `&optional (name default)`; without a default, the value is `nil`.
+- `&rest name` must be the last parameter, and there can be only one.
+- `&key` becomes a Julia keyword argument; see "Keyword arguments in calls" below.
+- `x::T` declares a parameter's type: `(defun f (x::Int) x)`. `T` can be any
+  [type specifier](#types).
+- A repeated parameter name or a misplaced `&rest` is a `CompileError`.
+
+### Keyword arguments in calls
+
+`(f a b :k v ...)` compiles to `f(a, b; k=v)`, so `&key` functions and Julia
+functions such as `sort` take keywords from Lisp:
+
+```lisp
+(g :b 5)                 ; g(b=5)
+(sort #(3 1 2) :rev t)   ; => [3, 2, 1]
+```
+
+- The keyword section starts at the first literal keyword among the arguments and
+  must run to the end of the call as `:k value` pairs. Otherwise (odd count, or a
+  non-keyword in key position) the keywords stay ordinary `Symbol` values:
+  `(h :a)` passes the symbol `:a`.
+- To pass a keyword as a positional value, use `'a` (or put it after another
+  positional argument with no pair); as the value of a kwarg it just works:
+  `(h 1 :k :v)` is `h(1; k=:v)`.
+- Core functions that read their own keywords (`reduce`, `make-array`...) keep
+  receiving them as positional values; `sort` and `stable-sort` (core) accept `:rev` and `:by`.
+- A `&rest` function is called like any other: `(rr 1 :a 2)` is `rr(1; a=2)` and fails
+  with a `MethodError`; pass keywords as data with `'a` (`(rr 1 'a 2)`).
+- Generic functions (`defgeneric`/`defmethod`) take their arguments positionally, so
+  `(g :a 1)` with an `(eql :a)` specializer still dispatches on the symbol.
+
+### Types
+
+Types are written as in Common Lisp and translated to Julia types. They go in
+`x::T`, in `(the T form)` and in `(declare ...)`.
+
+```lisp
+(the fixnum x)                       ; x::Int
+(defun f (x::double-float) (* 2 x))  ; x::Float64
+(defun g (x y)
+  (declare (type double-float x y))  ; same as x::Float64, y::Float64
+  (+ x y))
+(let ((n 0) (v #(1.0 2.0)))
+  (declare (type fixnum n) (type (vector double-float) v))
+  ...)
+```
+
+`declare` goes at the start of the body of `defun`, `lambda`, `let` and `let*`,
+and types the parameters or the variables it names. `(type T x y)` and the short
+form `(T x y)` are both accepted. `ignore`, `ignorable`, `optimize`, `special`
+(a `declare`d `special` does nothing: use `declaim`, see
+[special variables](#special-variables)), `inline`, `notinline`, `ftype`, `dynamic-extent` and `declaration` are accepted
+and ignored. A `declare` anywhere else is a `CompileError`, as is a malformed one.
+`(the T form)` takes exactly two arguments.
+
+### declaim: ftype and optimize
+
+`(declaim (ftype (function (fixnum) double-float) f))` types the next `(defun f ...)`:
+required parameters get `::Int` (a `declare` in the body wins) and the body's value is
+asserted to be `Float64` (`TypeError` otherwise). A return type of `*` or `t` adds no
+assertion; `&optional`/`&key` types are ignored. The `ftype` only applies to
+`defun`s that come after it, and extra or missing types relative to the
+parameters are ignored silently. `(declaim (optimize (safety 0)))` turns the
+return assertions and `the` checks off for later forms in the same env
+(`(safety 1)` turns them back on); it does not remove the `::T` on parameters,
+and `(declare (optimize ...))` inside a body has no effect. Other `declaim`
+entries are accepted and ignored. Without declarations the emitted code is
+unchanged.
+
+| CL | Julia |
+|----|-------|
+| `t` | `Any` |
+| `null` | `Nothing` |
+| `fixnum` | `Int` |
+| `integer`, `bignum` | `Integer`, `BigInt` |
+| `real`, `number`, `rational`, `ratio` | `Real`, `Number`, `Rational`, `Rational` |
+| `float` | `AbstractFloat` |
+| `double-float`, `long-float` | `Float64` |
+| `single-float`, `short-float` | `Float32` |
+| `string`, `character`, `symbol`, `keyword` | `String`, `Char`, `Symbol`, `Symbol` |
+| `boolean`, `function`, `hash-table` | `Bool`, `Function`, `Dict` |
+| `complex`, `unsigned-byte` | `Complex`, `UInt` |
+| `vector`, `array`, `simple-vector` | `Vector`, `Array`, `Vector{Any}` |
+| `(vector double-float)` | `Vector{Float64}` |
+| `(simple-array double-float (*))` | `Vector{Float64}` |
+| `(simple-array double-float (* *))` | `Matrix{Float64}` |
+| `(array T)` or `(array T 3)` | `Array{T}`, `Array{T,3}` |
+| `(complex double-float)` | `Complex{Float64}` |
+| `(or fixnum null)` | `Union{Int,Nothing}` |
+
+In `(array T dims)` and `(simple-array T dims)`, `dims` is a rank or a list of
+sizes (`(* *)` is rank 2); the size values are not checked.
+
+Julia types pass through: `Int`, `Vector`, `Mod:Type`, and `(Vector Float64)` for
+`Vector{Float64}`. An unknown specifier is not an error: Lia prints a warning
+and uses `Any`.
+
+`declare` types are Julia annotations: `x::T` on a parameter dispatches and
+checks, on a local it converts on assignment. A wrong type at call time is
+Julia's `MethodError`; a wrong return type under `declaim` `ftype` is a `TypeError`.
+
+### defgeneric and defmethod
+
+`(defmethod area ((s circle)) ...)` becomes the Julia method `area(s::Circle)`;
+dispatch is Julia's multiple dispatch, so several parameters can be specialized:
+`(defmethod f ((x fixnum) (y string) z) ...)` is `f(x::Int, y::String, z)`.
+
+```lisp
+(defmethod area ((s circle)) (* pi (* (:r s) (:r s))))
+(defmethod area ((s square)) (* (:side s) (:side s)))
+(area 3)   ; MethodError: no method matching area(::Int64)
+```
+
+- A specializer is a CL type (`fixnum`, `(vector double-float)`, see Types),
+  `t` for `Any`, `nil` for `Nothing`. A lowercase user name becomes CamelCase
+  (`circle` → `Circle`, `my-shape` → `MyShape`); `Foo` and `Mod:Foo` pass through.
+- Only required parameters are specialized; `&optional`, `&key` and `&rest`
+  follow as usual.
+- A specializer wins over a `declare` on the same parameter. A `declare` on
+  an unspecialized parameter works as in `defun`.
+- A docstring and an empty body are accepted (an empty body returns `nil`).
+- `(defgeneric name (params) [doc])` is optional: it only declares the
+  function (`function name end`). Repeating it, or writing it after the
+  methods, keeps the methods already defined.
+- Calling with no matching method raises Julia's `MethodError`, which names
+  the function and the argument types.
+- `(eql v)` specializes on a value: `(defmethod f ((x (eql :a))) ...)`,
+  `(eql 1)`, any number of parameters. Julia dispatches on types only, so an
+  `eql` method registers its body in a table and defines a dispatcher
+  `f(x::Symbol)` (the type of `v`) that looks the value up (one `Dict` lookup
+  per call; `1` and `1.0` are different values) and, on a miss, falls back to
+  the general method (the same signature with `t` in place of the `eql`s), or
+  `MethodError` if there is none. Limits: a general method specialized on
+  exactly the dispatcher's type is replaced by the dispatcher: `(x symbol)`
+  next to `(eql :a)`, or `(x fixnum)` next to `(eql 5)` (then `(g 6)` is a
+  `MethodError`, not the `fixnum` method). Put the fallback on `t`.
+  `eql` cannot be combined with `&optional`/`&key`/`&rest` (`CompileError`).
+  Strings in `eql` compare by value.
+
+  ```lisp
+  (defmethod color ((x (eql :red))) "ff0000")
+  (defmethod color ((x (eql 1))) "one")
+  (defmethod color (x) "unknown")
+  (color :red)   ; "ff0000"
+  (color 1)      ; "one"
+  (color 1.0)    ; "unknown"
+  ```
+- A qualified name extends a function of another module: `(defmethod Base:+
+  ((a ponto) (b ponto)) ...)` defines `Base.:+(a::Ponto, b::Ponto)`, so
+  `(+ p1 p2)` dispatches on `Ponto` and `(+ 1 2)` is untouched; `Mod:f` and
+  dotted paths (`Base.Math:sin`) work the same, and `eql` methods too. The
+  function must already exist in that module. `(defgeneric Base:+ (a b))`
+  is accepted and does nothing (there is nothing to declare). A qualified
+  generic keeps the usual call rules: a trailing `:k v` is still read as a
+  Julia keyword argument.
+- Not supported: the `:before`/`:after`/`:around` qualifiers raise
+  `CompileError`. `call-next-method` is not implemented:
+  it compiles, then fails with `UndefVarError` when called. `defclass` does
+  not exist.
+- Calling a method by keyword (`(f x :y 5)`) waits on Julia keyword-argument
+  calls from Lisp.
+
+### defstruct
+
+```lisp
+(defstruct ponto (x 0.0 :type double-float) y)
+(make-ponto :x 1.5 :y 2)   ; keywords; omitted slots take their default (nil)
+(ponto-x p)  (ponto-p p)
+```
+
+It defines a Julia `struct Ponto` (CamelCase of the name) with typed fields
+(slot `:type` goes through the type table), the constructor `make-NAME`, the
+accessors `NAME-SLOT` and the predicate `NAME-p`. The name works as a type:
+`(p::ponto ...)`, `(the ponto x)`. Options: `(:mutable t)` (makes `setf` of the
+accessors legal; a `:read-only t` slot stays constant), `(:conc-name prefix)`.
+`:include` is not supported. A wrong field type is Julia's `MethodError`.
+Julia cannot redefine a struct with a different shape in the same session:
+Lia raises a `CompileError` (restart the REPL); an identical redefinition is fine.
+
+### setf
+
+Accepted places:
+
+```lisp
+(setf x 10)                          ; variable
+(setf (aref v 2) 9)                  ; v[2] = 9
+(setf (gethash :a table) 1)         ; table[:a] = 1
+(setf Mod:campo 3)                   ; qualified field
+(setf (ponto-x p) 1.0)               ; struct accessor (mutable only)
+```
+
+`aref` indices are Julia's, starting at 1. A `setf` inside a `defun`, `let` or
+`lambda` on a global declared by `defvar`/`defparameter` assigns to the global:
+
+```lisp
+(defvar n 1)
+(defun bump () (setf n (+ n 1)))
+(bump) n         ;=> 2
+```
+
+## Special variables
+
+By default Lia's variables are lexical, like Julia's. A variable declared
+**special** has dynamic scope: a `let` rebinds it for everything called inside
+the `let`, including other functions, and the old value comes back when the
+`let` ends, even through an error.
+
+```lisp
+(declaim (special *depth*))
+(defvar *depth* 0)
+(defun show () *depth*)
+
+(let ((*depth* 5)) (show))    ;=> 5
+(show)                        ;=> 0
+```
+
+- The declaration is `(declaim (special *x*))`, and it must come **before**
+  the `defvar` or `defparameter`. A `defvar` alone makes an ordinary global,
+  and rebinding it with `let` is lexical: functions defined outside do not
+  see the new value. A `(declare (special ...))` inside a body is ignored.
+- `let` binds in parallel and `let*` in sequence, as always; both rebind a
+  special dynamically. A parameter with the same name as a special is a
+  lexical variable.
+- `(setf *x* v)` inside a `let` changes only that binding; outside any `let`
+  it changes the global value. `defvar` does not redefine a special that has a
+  value, `defparameter` does.
+- Tasks started inside the `let` (`Threads.@spawn`) see its value.
+- Cost: a special is a Julia `ScopedValue`. Each read goes through the
+  `ScopedValue` and a box of type `Any`, so Julia cannot infer its type, and
+  each rebinding allocates. Use specials for configuration, not inside hot
+  loops; ordinary variables are unchanged.
+- In ahead-of-time compilation ([aot.md](aot.md)) each `.lisp` file needs its
+  own `declaim` before it uses the variable.
+
+## block, return-from and return
+
+`(block name f...)` names a body, and `(return-from name value)` leaves it
+at once with `value`. `(return v)` is `(return-from nil v)`; `dotimes`,
+`dolist`, `while` and `loop` each have a `nil` block (`do` and `do*` do not:
+wrap them in `(block nil ...)`), and a `defun` has a block with its own name.
+
+```lisp
+(defun find-first (pred v)
+  (dolist (x v) (when (pred x) (return-from find-first x)))
+  nil)
+
+(block outer
+  (dotimes (i 3)
+    (dotimes (j 3)
+      (when (= (* i j) 2) (return-from outer (tuple i j))))))   ;=> (1, 2)
+```
+
+The limit: `return-from` only works in the **same body** as its `block`. Inside
+a `lambda` (or a nested `defun`) it cannot leave a block outside it, because
+the jump is compiled to a Julia `@goto`/`return`, not to an exception. That
+is a `CompileError` ("block is outside the enclosing lambda"), as is a name
+with no block. To leave from inside a callback, use `handler-case` or
+`restart-case` instead. `return-from` does run `unwind-protect` cleanups on its way out.
+
+Known bug: a `return-from` or `return` that leaves a `let` rebinding a
+[special variable](#special-variables) does not work. Inside a `defun` the
+`let` is left but the function goes on (the value is lost); elsewhere Julia
+reports `label ... referenced but not defined`. Do the `return-from` outside
+that `let`.
+
+## Multiple values
+
+`(values a b ...)` returns several values, as a Julia `Tuple`; one value is
+the value itself, and `(values)` is `nil`. Julia functions that return tuples
+(`divrem`, `fldmod`) and factorizations (`eigen`, `svd`, `lu`, `qr`) count as
+multiple values too.
+
+```lisp
+(multiple-value-bind (q r) (divrem 17 5) (tuple q r))   ;=> (3, 2)
+(multiple-value-list (values 1 2 3))                    ;=> [1, 2, 3]
+(nth-value 1 (values 10 20))                            ;=> 20
+(multiple-value-call + (values 1 2) (values 3))         ;=> 6
+(multiple-value-bind (vals vecs) (eigen m) ...)
+```
+
+`multiple-value-bind` binds missing values to `nil` and drops the extra ones.
+`nth-value` counts from 0 and gives `nil` out of range. A function that
+returns several values can be called as an ordinary one: the caller gets the
+tuple.
+
+## Files
+
+```lisp
+(with-open-file (s "out.txt" :direction :output)
+  (write-line "first" s)
+  (format s "~a~%" 2))
+
+(read-file "out.txt")      ;=> "first\n2\n"
+(read-lines "out.txt")     ;=> ["first", "2"]
+(with-open-file (s "out.txt") (read-line s))   ;=> "first"
+(write-file "out.txt" "x") ; replaces the contents
+```
+
+`(with-open-file (s path [:direction d] [:if-exists e] [:if-does-not-exist x])
+body...)` opens `path`, binds the stream to `s` and always closes it, even on
+an error. `:direction` is `:input` (the default), `:output` or `:append`.
+`:if-exists` is `:supersede` (the default), `:append`, `:overwrite`,
+`:error` or `nil`; `nil` makes the form return `nil` without writing.
+`:if-does-not-exist nil` does the same for a missing input file; otherwise a
+missing file is a Julia `SystemError` naming it. Relative paths are relative
+to the process's working directory. The functions are in [core.md](core.md#files).
+
+## Extending setf
+
+`setf` is open for new places in two ways:
+
+```lisp
+;; 1. defsetf: (defsetf accessor updater); (setf (acc args...) v) calls
+;;    (updater args... v)
+(defsetf box-val set-box-val)
+(setf (box-val b) 5)
+
+;; 2. a function named (setf accessor), with the new value first
+(defun (setf reg) (v k) (setf (gethash k table) v))
+(setf (reg :a) 3)
+```
+
+`defsetf` takes only this short form. `define-setf-expander` and the long
+`defsetf` form are not supported (a `CompileError` that names the
+alternatives). `incf` and `decf` work on any place; the subforms of the place
+are evaluated twice.
+
+## Julia interop
+
+Julia values, functions, types and modules are used by name, with no wrapper:
+
+```lisp
+pi                          ;=> π
+(parse Int "42")            ;=> 42     Int is the type, as a value
+(Base.Math:sin 1.0)         ; Mod:name, with a dotted module path
+Base.Math:pi                ; a value in a module
+(map Base:abs #(-1 2))      ; a function as a value
+```
+
+- `Mod:name` and `A.B:name` refer to `name` inside the module. The name is kept
+  as written (it does not go through the kebab-case rule for variables of the
+  environment).
+- Types are values: `Int`, `Float64`, `Mod:Type`. A call such as `(Float64 3)` or
+  `(parse Float64 "1.5")` works as in Julia.
+- `(julia-type spec)` returns the Julia type of a CL [type specifier](#types), as
+  a value. Parametric types go through it, since `{}` is a `Dict`:
+
+```lisp
+(julia-type (vector double-float))             ;=> Vector{Float64}
+(julia-type (simple-array double-float (* *))) ;=> Matrix{Float64}
+(julia-type fixnum)                            ;=> Int
+(isa v (julia-type (vector double-float)))
+```
+
+  It takes exactly one argument; otherwise it is a `CompileError`.
+- A symbol with no definition, plain or `Mod:name`, raises `UndefinedSymbolError`
+  with the name and, when known, the module:
+
+  ```
+  UndefinedSymbolError: símbolo indefinido: nao_definida (em Main)
+  ```
+
+  The name is shown in snake_case, as Julia sees it. Julia's own errors
+  (`BoundsError`, `DomainError`, `MethodError`...) are not changed.
+
+### Loading Julia modules
+
+```lisp
+(import-julia LinearAlgebra :as la)   ; alias: (la:norm v) is LinearAlgebra.norm(v)
+(import-julia LinearAlgebra)          ; (LinearAlgebra:norm v)
+(using LinearAlgebra)                 ; brings the exported names in
+(using LinearAlgebra (normalize))     ; only the listed names
+```
+
+They apply to the current environment/file (there is no `ns`). A missing module
+raises `ModuleLoadError` naming it. Module names are literal (`A.B` allowed).
+
+## Broadcasting
+
+`mapv` and `(map 'vector ...)` apply a function element by element, using
+Julia's dot syntax:
+
+```lisp
+(mapv + #(1 2 3) #(10 20 30))        ;=> [11, 22, 33]    (+).(a, b)
+(mapv sin x)                         ; sin.(x)
+(map 'vector f a b)                  ; f.(a, b), same as (mapv f a b)
+(mapv + #(1 2 3) 1)                  ;=> [2, 3, 4]       scalar is broadcast
+(mapv + #(1 2) (mapv * #(3 4) #(5 6)))   ;=> [16, 26]
+```
+
+- The function can be an operator, a Julia function, a local or a `lambda`:
+  `(mapv (lambda (x) (* x x)) #(1 2 3))`. `=` and `/=` stand for `==` and `!=`.
+- Nested calls fuse into a single loop, as in Julia.
+- Works with matrices: `(mapv + #2A((1 2) (3 4)) 1)` gives `[2 3; 4 5]`.
+- Incompatible sizes give Julia's `DimensionMismatch`.
+- Scalars only do not error: `(mapv + 1 2)` is `3`.
+- `(map f coll)`, without `'vector`, is still Julia's `map`. Another result
+  type, such as `(map 'list ...)`, is a `CompileError`; so is `(mapv f)` without
+  a collection.
+
+## Macros
+
+`defmacro` defines a function called at compile time with the **unevaluated**
+forms; what it returns is compiled in place of the call.
+
+```lisp
+(defmacro unless2 (c a b) `(if ,c ,b ,a))
+(unless2 false 1 2)    ;=> 1
+```
+
+- Quasiquote: `` ` `` with `,` (inserts the value) and `,@` (inserts the elements
+  of a list; `nil` inserts nothing). Nested quasiquotes are accepted.
+- **Macros are not hygienic**, as in Common Lisp: the compiler renames nothing.
+  For a temporary variable inside the macro, use `gensym`.
+- A local with the same name shadows the macro.
+- The macro body runs at definition time. Errors inside it only show up on
+  expansion.
+- From the Lia REPL (or any Lisp code), `(compile-form '(+ 1 2))` returns the
+  `Expr` that `compile_form` produces for the form in the current environment,
+  without evaluating it; the REPL prints it as `:(1 + 2)` (see `repl.md`).
+- `macroexpand_form(form, env)` expands the top-level macro until it is no longer
+  a macro call.
+- Calling a macro with the wrong number of arguments is a `CompileError`.
+
+## Known limitations
+
+- `(let ((t 1)) t)` ignores the binding of `t`: `t` is always `true`.
+- `(+)` with no arguments fails: Julia has no `+()`.
+- `,@` accepts a value that is not a list (`,@5` becomes the element `5`).
+- `(map)` with no arguments leaks Julia's `MethodError` instead of `CompileError`.
