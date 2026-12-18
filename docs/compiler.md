@@ -4,8 +4,10 @@ The compiler converts a form read by the [reader](reader.md) into a Julia `Expr`
 directly, with no intermediate tree. The language is Lisp-1 (functions and
 variables in the same namespace, no `funcall`) with lexical scope, Julia's.
 
-> Out of scope: dynamic scope, restarts and `values`. Functions such as `list`,
-> `mapcar` and `reduce` come from the [core](core.md).
+> Functions such as `list`, `mapcar` and `reduce` come from the [core](core.md).
+> `loop` is in [loop.md](loop.md), conditions and restarts in
+> [conditions.md](conditions.md), and the `lia--add` family in
+> [packages.md](packages.md).
 
 ```julia
 using Lia
@@ -56,6 +58,17 @@ across calls to keep definitions. Invalid-form errors are `CompileError`.
 | `(setf place value ...)`, `(setq ...)` | assigns, accepts several pairs |
 | `(dotimes (i n) f...)` | repeats with `i` from `0` to `n-1` |
 | `(dolist (x seq) f...)` | iterates over `seq`; `nil` is the empty list |
+| `(while test f...)` | repeats while `test` is truthy |
+| `(do ((var init [step])...) (test result...) f...)` | iterates with parallel steps; `do*` steps in sequence |
+| `(case key (keys f...)... (t f...))` | `keys` is one key or a list of keys, compared with `eql`; `t` or `otherwise` is the default; no match gives `nil` |
+| `(ecase key ...)` | like `case`, but an error when nothing matches |
+| `(prog1 a f...)`, `(prog2 a b f...)` | evaluate in order, return the first / second value |
+| `(block name f...)`, `(return-from name v)`, `(return v)` | see [block](#block-return-from-and-return) |
+| `(values a b...)`, `(multiple-value-bind ...)` | see [multiple values](#multiple-values) |
+| `(incf place [n])`, `(decf place [n])` | adds or subtracts (default 1) in place; works on any `setf` place |
+| `(loop ...)` | see [loop.md](loop.md) |
+| `(handler-case ...)`, `(restart-case ...)`... | see [conditions.md](conditions.md) |
+| `(with-open-file (s path ...) f...)` | see [files](#files) |
 | `(apply f a b seq)` | calls `f` with the arguments and the contents of `seq` |
 | `(make-hash-table)` | `Dict()` |
 | `(gethash key table [default])` | `get(table, key, default)`; without a default, `nil` |
@@ -126,8 +139,9 @@ Types are written as in Common Lisp and translated to Julia types. They go in
 
 `declare` goes at the start of the body of `defun`, `lambda`, `let` and `let*`,
 and types the parameters or the variables it names. `(type T x y)` and the short
-form `(T x y)` are both accepted. `ignore`, `ignorable`, `optimize`, `special`,
-`inline`, `notinline`, `ftype`, `dynamic-extent` and `declaration` are accepted
+form `(T x y)` are both accepted. `ignore`, `ignorable`, `optimize`, `special`
+(a `declare`d `special` does nothing: use `declaim`, see
+[special variables](#special-variables)), `inline`, `notinline`, `ftype`, `dynamic-extent` and `declaration` are accepted
 and ignored. A `declare` anywhere else is a `CompileError`, as is a malformed one.
 `(the T form)` takes exactly two arguments.
 
@@ -275,6 +289,133 @@ Accepted places:
 (defun bump () (setf n (+ n 1)))
 (bump) n         ;=> 2
 ```
+
+## Special variables
+
+By default Lia's variables are lexical, like Julia's. A variable declared
+**special** has dynamic scope: a `let` rebinds it for everything called inside
+the `let`, including other functions, and the old value comes back when the
+`let` ends, even through an error.
+
+```lisp
+(declaim (special *depth*))
+(defvar *depth* 0)
+(defun show () *depth*)
+
+(let ((*depth* 5)) (show))    ;=> 5
+(show)                        ;=> 0
+```
+
+- The declaration is `(declaim (special *x*))`, and it must come **before**
+  the `defvar` or `defparameter`. A `defvar` alone makes an ordinary global,
+  and rebinding it with `let` is lexical: functions defined outside do not
+  see the new value. A `(declare (special ...))` inside a body is ignored.
+- `let` binds in parallel and `let*` in sequence, as always; both rebind a
+  special dynamically. A parameter with the same name as a special is a
+  lexical variable.
+- `(setf *x* v)` inside a `let` changes only that binding; outside any `let`
+  it changes the global value. `defvar` does not redefine a special that has a
+  value, `defparameter` does.
+- Tasks started inside the `let` (`Threads.@spawn`) see its value.
+- Cost: a special is a Julia `ScopedValue`. Each read goes through the
+  `ScopedValue` and a box of type `Any`, so Julia cannot infer its type, and
+  each rebinding allocates. Use specials for configuration, not inside hot
+  loops; ordinary variables are unchanged.
+- In ahead-of-time compilation ([aot.md](aot.md)) each `.lisp` file needs its
+  own `declaim` before it uses the variable.
+
+## block, return-from and return
+
+`(block name f...)` names a body, and `(return-from name value)` leaves it
+at once with `value`. `(return v)` is `(return-from nil v)`; `dotimes`,
+`dolist`, `while` and `loop` each have a `nil` block (`do` and `do*` do not:
+wrap them in `(block nil ...)`), and a `defun` has a block with its own name.
+
+```lisp
+(defun find-first (pred v)
+  (dolist (x v) (when (pred x) (return-from find-first x)))
+  nil)
+
+(block outer
+  (dotimes (i 3)
+    (dotimes (j 3)
+      (when (= (* i j) 2) (return-from outer (tuple i j))))))   ;=> (1, 2)
+```
+
+The limit: `return-from` only works in the **same body** as its `block`. Inside
+a `lambda` (or a nested `defun`) it cannot leave a block outside it, because
+the jump is compiled to a Julia `@goto`/`return`, not to an exception. That
+is a `CompileError` ("block is outside the enclosing lambda"), as is a name
+with no block. To leave from inside a callback, use `handler-case` or
+`restart-case` instead. `return-from` does run `unwind-protect` cleanups on its way out.
+
+Known bug: a `return-from` or `return` that leaves a `let` rebinding a
+[special variable](#special-variables) does not work. Inside a `defun` the
+`let` is left but the function goes on (the value is lost); elsewhere Julia
+reports `label ... referenced but not defined`. Do the `return-from` outside
+that `let`.
+
+## Multiple values
+
+`(values a b ...)` returns several values, as a Julia `Tuple`; one value is
+the value itself, and `(values)` is `nil`. Julia functions that return tuples
+(`divrem`, `fldmod`) and factorizations (`eigen`, `svd`, `lu`, `qr`) count as
+multiple values too.
+
+```lisp
+(multiple-value-bind (q r) (divrem 17 5) (tuple q r))   ;=> (3, 2)
+(multiple-value-list (values 1 2 3))                    ;=> [1, 2, 3]
+(nth-value 1 (values 10 20))                            ;=> 20
+(multiple-value-call + (values 1 2) (values 3))         ;=> 6
+(multiple-value-bind (vals vecs) (eigen m) ...)
+```
+
+`multiple-value-bind` binds missing values to `nil` and drops the extra ones.
+`nth-value` counts from 0 and gives `nil` out of range. A function that
+returns several values can be called as an ordinary one: the caller gets the
+tuple.
+
+## Files
+
+```lisp
+(with-open-file (s "out.txt" :direction :output)
+  (write-line "first" s)
+  (format s "~a~%" 2))
+
+(read-file "out.txt")      ;=> "first\n2\n"
+(read-lines "out.txt")     ;=> ["first", "2"]
+(with-open-file (s "out.txt") (read-line s))   ;=> "first"
+(write-file "out.txt" "x") ; replaces the contents
+```
+
+`(with-open-file (s path [:direction d] [:if-exists e] [:if-does-not-exist x])
+body...)` opens `path`, binds the stream to `s` and always closes it, even on
+an error. `:direction` is `:input` (the default), `:output` or `:append`.
+`:if-exists` is `:supersede` (the default), `:append`, `:overwrite`,
+`:error` or `nil`; `nil` makes the form return `nil` without writing.
+`:if-does-not-exist nil` does the same for a missing input file; otherwise a
+missing file is a Julia `SystemError` naming it. Relative paths are relative
+to the process's working directory. The functions are in [core.md](core.md#files).
+
+## Extending setf
+
+`setf` is open for new places in two ways:
+
+```lisp
+;; 1. defsetf: (defsetf accessor updater); (setf (acc args...) v) calls
+;;    (updater args... v)
+(defsetf box-val set-box-val)
+(setf (box-val b) 5)
+
+;; 2. a function named (setf accessor), with the new value first
+(defun (setf reg) (v k) (setf (gethash k table) v))
+(setf (reg :a) 3)
+```
+
+`defsetf` takes only this short form. `define-setf-expander` and the long
+`defsetf` form are not supported (a `CompileError` that names the
+alternatives). `incf` and `decf` work on any place; the subforms of the place
+are evaluated twice.
 
 ## Julia interop
 
