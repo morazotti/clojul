@@ -280,6 +280,7 @@ usage: lia [--env=DIR] [options] [file.lia [args...]]
   -i file.lia        runs the file and enters the REPL
   compile file.lia [-o out.jl]
                      generates .jl modules (one per .lia/.lisp; (load ...) becomes include)
+  new NAME           creates the project skeleton NAME/ (Project.toml, src/main.lia, README.md)
   --server [PORT] [--port-file FILE]
                      nREPL-like server on 127.0.0.1 (random port by default; the port
                      goes to stdout and to FILE, default .lia-port); see docs/server.md
@@ -299,6 +300,7 @@ function main(args::AbstractVector{<:AbstractString}=ARGS)
     a = args[1]
     a == "--server" && return server_main(args[2:end])
     a == "compile" && return compile_main(args[2:end])
+    a == "new" && return new_main(args[2:end])
     env = user_env()
     if a in ("-h", "--help")
         print(USAGE)
