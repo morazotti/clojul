@@ -42,7 +42,7 @@ function load_string(src::AbstractString, env::CEnv=new_env())
     r = PosReader(IOBuffer(src))
     v = nothing
     while true
-        f = read_form(r; eof_error=false, eof_value=EOF_MARK)
+        f = read_file_form(r)
         f === EOF_MARK && return v
         v = eval_form(f, env)
     end
@@ -69,7 +69,7 @@ function _run_file(path::AbstractString, env::CEnv)
             try
                 _skip_ws!(r)   # the form's line is that of its first token, not of a comment
                 line = r.line
-                f = read_form(r; eof_error=false, eof_value=EOF_MARK)
+                f = read_file_form(r)
                 f === EOF_MARK && return nothing
                 eval_form(f, env)
             catch e

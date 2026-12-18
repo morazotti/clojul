@@ -176,3 +176,101 @@ end
     @test rs("(a #+julia-0.1 b)") == L(:a)
     @test rs("(a #+unix b)") == (Sys.isunix() ? L(:a, :b) : L(:a))
 end
+
+@testset "reader: #. (read-eval)" begin
+    with_re(f, v) = (old = Lia.READ_EVAL[]; Lia.READ_EVAL[] = v; try f() finally Lia.READ_EVAL[] = old end)
+    with_re(true) do
+        @test read_string("#.(+ 1 2)") == 3
+        @test read_string("(a #.(* 2 3) b)") == read_string("(a 6 b)")
+        @test read_string("#.#| c |# (+ 1 1)") == 2
+        @test_throws ReaderError read_string("#.")
+    end
+    with_re(false) do
+        e = try read_string("(a\n  #.(+ 1 2))"); nothing catch e e end
+        @test e isa ReaderError && e.line == 2 && e.col == 3
+        @test occursin("read-eval", e.msg)
+        @test_throws ReaderError read_all("#.(+ 1 2)")
+    end
+    with_re(nothing) do   # context: off by default (files), on interactive
+        @test_throws ReaderError read_string("#.(+ 1 2)")
+        Lia.with_interactive_read_eval() do
+            @test read_string("#.(+ 1 2)") == 3
+        end
+        @test_throws ReaderError read_string("#.(+ 1 2)")
+        out = IOBuffer()
+        Lia._repl_eval("#.(+ 1 2)", out, out, Lia.new_env())
+        @test occursin("3", String(take!(out)))
+    end
+    @test Lia.main(["--no-read-eval", "-e", "#.(+ 1 2)"]) == 1
+    @test Lia.main(["--read-eval", "-e", "#.(+ 1 2)"]) == 0
+    Lia.READ_EVAL[] = nothing
+    @test Lia.main(["-e", "#.(+ 1 2)"]) == 0
+    mktemp() do path, io
+        write(io, "#.(+ 1 2)"); close(io)
+        @test Lia.load_file(path, Lia.new_env(); err=IOBuffer()) == false
+        @test Lia.READ_EVAL[] === nothing
+    end
+end
+
+@testset "reader: #. (read-eval) corner cases" begin
+    with_re(f, v) = (old = Lia.READ_EVAL[]; Lia.READ_EVAL[] = v; try f() finally Lia.READ_EVAL[] = old end)
+    with_re(true) do
+        @test read_string("#.#.(+ 1 2)") == 3            # nested: inner value is evaluated again
+        @test read_string("#.(quote x)") == :x
+        @test read_string("#.\"s\"") == "s"
+        @test read_string("#.#+nope 1 2") == 2           # skipped form between #. and its expr
+        # World age: a definition made by an earlier top-level form is visible to #.
+        # (#. always evaluates in Lia.user_env(), whatever env the caller loads into)
+        env = Lia.user_env()
+        @test Lia.load_string("(defun rd-f (x) (* x 10))\n(+ 1 #.(rd-f 4))", env) == 41
+    end
+    # off: error mentions the position of the #. even deep inside nested forms
+    with_re(false) do
+        @test errpos("(a (b\n   (c #.1)))") == (2, 7)
+        @test errpos("#+nope #.1 2") == (1, 8) || errpos("#+nope #.1 2") === nothing
+    end
+    # files never turn read-eval on by themselves, including through (load ...)
+    with_re(nothing) do
+        mktempdir() do d
+            inner = joinpath(d, "inner.lisp"); outer = joinpath(d, "outer.lisp")
+            write(inner, "(defvar re-x #.(+ 1 2))")
+            write(outer, "(load \"inner.lisp\")")
+            err = IOBuffer()
+            @test Lia.load_file(outer, Lia.new_env(); err=err) == false
+            msg = String(take!(err))
+            @test occursin("inner.lisp:1:", msg) && occursin("read-eval", msg)
+            @test Lia.READ_EVAL[] === nothing
+            @test Lia.READ_EVAL_INTERACTIVE[] == false
+            # the explicit flag does enable it for files
+            with_re(true) do
+                @test Lia.load_file(outer, Lia.new_env(); err=IOBuffer()) == true
+            end
+            # AOT compile follows the file context: off
+            @test_throws Exception Lia.compile_inline(inner)
+        end
+    end
+    # (load "f") typed in the REPL or passed to -e must not read the file with #. enabled
+    with_re(nothing) do
+        mktempdir() do d
+            f = joinpath(d, "f.lisp")
+            write(f, "(defvar re-y #.(+ 1 2))")
+            q = repr(f)
+            err = IOBuffer()
+            @test Lia.main(["-e", "(load $q)"]) == 1
+            out = IOBuffer(); errb = IOBuffer()
+            Lia._repl_eval("(load $q)", out, errb, Lia.new_env())
+            @test occursin("read-eval", String(take!(out)) * String(take!(errb)))
+            @test Lia.READ_EVAL_INTERACTIVE[] == false
+            # explicit --read-eval enables it
+            @test Lia.main(["--read-eval", "-e", "(load $q)"]) == 0
+            Lia.READ_EVAL[] = nothing
+        end
+    end
+    # the interactive default is restored after an error inside the REPL/-e
+    Lia.READ_EVAL[] = nothing
+    Lia.main(["-e", "(+ 1"])
+    @test Lia.READ_EVAL_INTERACTIVE[] == false
+    Lia._repl_eval("#.(error \"boom\")", IOBuffer(), IOBuffer(), Lia.new_env())
+    @test Lia.READ_EVAL_INTERACTIVE[] == false
+    @test_throws ReaderError read_string("#.1")
+end

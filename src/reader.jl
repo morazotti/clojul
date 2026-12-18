@@ -8,7 +8,7 @@
 # Sugar: 'x -> (quote x); `x -> (quasiquote x); ,x -> (unquote x);
 # ,@x -> (unquote_splice x), all as Expr. Comments: ; and #| |# (nestable).
 # # dispatch: #'f (read as f), #(...), #nA(...), #c(re im), #x #b #o, #\c.
-# Conditional reading: #+ expr form / #- expr form (see FEATURES). Out of scope: #. #p.
+# Conditional reading: #+ expr form / #- expr form (see FEATURES). #.expr (read-eval, see READ_EVAL). Out of scope: #p.
 
 struct ReaderError <: Exception
     msg::String
@@ -213,6 +213,47 @@ function _read_conditional!(r::PosReader, positive::Bool, line, col)
     ok ? form : DISCARD
 end
 
+# ---- read-eval (#.) ----------------------------------------------------------
+
+"""
+`*read-eval*`: `nothing` (the default) follows the context, `true`/`false` is an
+explicit choice (`--read-eval`, `--no-read-eval`). The context is on for the REPL and
+`-e` (`READ_EVAL_INTERACTIVE`) and off for files and AOT: `#.` in third-party code
+runs code while reading.
+"""
+const READ_EVAL = Ref{Union{Bool,Nothing}}(nothing)
+const READ_EVAL_INTERACTIVE = Ref(false)
+
+read_eval_enabled() = something(READ_EVAL[], READ_EVAL_INTERACTIVE[])
+
+"Runs `f()` with the interactive read-eval default set to `on`."
+function with_interactive_read_eval(f, on::Bool=true)
+    old = READ_EVAL_INTERACTIVE[]
+    READ_EVAL_INTERACTIVE[] = on
+    try
+        f()
+    finally
+        READ_EVAL_INTERACTIVE[] = old
+    end
+end
+
+# Reads the next form of a file or string being loaded: `#.` there only runs if the user
+# turned read-eval on explicitly (READ_EVAL), never because we were called from the REPL or -e.
+read_file_form(r::PosReader) =
+    with_interactive_read_eval(() -> read_form(r; eof_error=false, eof_value=EOF_MARK), false)
+
+# After "#.": reads one form and evaluates it, through the compiler's own eval path
+# (`eval_form`, in the user environment); the value is the form read.
+function _read_eval!(r::PosReader, line, col)
+    read_eval_enabled() ||
+        throw(ReaderError("#. (read-eval) is disabled: *read-eval* is off (--read-eval enables it)", line, col))
+    x = _read_form!(r, nothing, "form after #.", line, col)
+    while x === DISCARD
+        x = _read_form!(r, nothing, "form after #.", line, col)
+    end
+    eval_form(x, user_env())
+end
+
 # ---- # dispatch -------------------------------------------------------------
 
 # The elements of a "sequence" for #nA: list or vector.
@@ -267,6 +308,9 @@ function _read_hash!(r::PosReader)
     elseif c == '+' || c == '-'
         _next!(r)
         _read_conditional!(r, c == '+', line, col)
+    elseif c == '.'
+        _next!(r)
+        _read_eval!(r, line, col)
     elseif c == '|'
         _next!(r)
         _skip_block_comment!(r, line, col)
