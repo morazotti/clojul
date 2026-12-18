@@ -90,7 +90,7 @@ expression is a `ReaderError`.
 
 ### What does not exist
 
-Only the `#` dispatches above exist. Clojure's `#{}`, `#_`, `#?`, `#(` as an
+Only the `#` dispatches above exist. `#{}`, `#_`, `#?`, `#(` as an
 anonymous function, `^`, the `@` deref, `~` and `~@` do not exist, nor do
 `#p` (pathnames), `#S(...)` and user-defined reader macros
 (`set-macro-character`, `set-dispatch-macro-character`). All of them give a
