@@ -20,7 +20,8 @@ never changed.
 There is no error when none of the first three exists: Lia uses the global
 environment, and its packages are shared with plain Julia. To keep a project's
 packages apart, make a folder with a `Project.toml` and run `lia` from it, or
-pass `--env=DIR`.
+pass `--env=DIR`. `lia new NAME` makes such a folder for you (see
+[repl.md](repl.md)): `lia new foo && cd foo && lia src/main.lia`.
 
 ```
 cd analysis && lia -e '(lia--env)'          # prints /path/to/analysis, if it has a Project.toml
@@ -63,17 +64,3 @@ symbols or strings.
 
 They are ordinary Julia `Pkg` operations, so they need network access when
 they download, and print Pkg's usual messages.
-
-## New project
-
-`lia new NAME` creates a folder with a `Project.toml` (new UUID), `src/main.lisp`,
-`README.md` and `.gitignore`. It refuses an invalid name (letters, digits, `_`, `-`,
-starting with a letter) and a folder that already has files.
-
-```
-lia new analysis
-cd analysis && lia src/main.lisp      # prints "Hello from analysis!"
-```
-
-Since the folder has a `Project.toml`, `lia` run from it uses it as the user's
-environment, and `(lia--add Plots)` adds packages there.

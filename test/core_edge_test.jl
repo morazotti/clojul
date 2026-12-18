@@ -28,55 +28,55 @@ using Lia
     @testset "mixed types and short first/second/third" begin
         @test ev("(vector 1 \"a\" :k)") == Any[1, "a", :k]
         @test ev("(reverse (vector 1 \"a\" 2.5))") == Any[2.5, "a", 1]
-        @test ev("(second #(1))") === nothing && ev("(third #(1 2))") === nothing
-        @test ev("(position 2.0 #(1 2 3))") == 2          # == numeric
+        @test ev("(second [1])") === nothing && ev("(third [1 2])") === nothing
+        @test ev("(position 2.0 [1 2 3])") == 2          # == numeric
     end
 
     @testset "predicates that return non-Bool" begin
-        @test ev("(remove-if (lambda (x) (and (> x 1) x)) #(1 2 3))") == [1]
-        @test ev("(remove-if (lambda (x) nil) #(1 2))") == [1, 2]
-        @test ev("(position-if (lambda (x) (and (> x 1) :sim)) #(1 2 3))") == 2
-        @test ev("(find-if (lambda (x) 0) #(5 6))") == 5
-        @test ev("(every (lambda (x) 0) #(1 2))") == true
-        @test ev("(every (lambda (x) (and (> x 0) x)) #(1 0))") == false
-        @test ev("(some (lambda (x) nil) #(1 2))") === nothing
-        @test ev("(notany (lambda (x) 0) #(1))") == false
+        @test ev("(remove-if (lambda (x) (and (> x 1) x)) [1 2 3])") == [1]
+        @test ev("(remove-if (lambda (x) nil) [1 2])") == [1, 2]
+        @test ev("(position-if (lambda (x) (and (> x 1) :sim)) [1 2 3])") == 2
+        @test ev("(find-if (lambda (x) 0) [5 6])") == 5
+        @test ev("(every (lambda (x) 0) [1 2])") == true
+        @test ev("(every (lambda (x) (and (> x 0) x)) [1 0])") == false
+        @test ev("(some (lambda (x) nil) [1 2])") === nothing
+        @test ev("(notany (lambda (x) 0) [1])") == false
         @test ev("((complement (lambda (x) 0)) 1)") == false
         @test ev("((complement (lambda (x) nil)) 1)") == true
-        @test ev("(sort #(3 1 2) (lambda (a b) (and (< a b) :sim)))") == [1, 2, 3]
+        @test ev("(sort [3 1 2] (lambda (a b) (and (< a b) :sim)))") == [1, 2, 3]
     end
 
     @testset "mapcar with different sizes" begin
-        @test ev("(mapcar + #(1 2 3) #(10 20 30) #(100 200))") == [111, 222]
-        @test ev("(mapcar + #(1 2) nil)") == []
-        @test ev("(mapcar list #(1 2) #(3 4))") == [Expr(:list, 1, 3), Expr(:list, 2, 4)]
-        @test ev("(mapcan (lambda (x) (vector x x)) #(1 2))") == [1, 1, 2, 2]
-        @test ev("(some (lambda (a b) (and (= a b) a)) #(1 2 3) #(0 2))") == 2
-        @test ev("(every == #(1 2 3) #(1 2))") == true     # stops at the shortest
-        @test ev("(mapc 1+ #(1 2))") == [1, 2]            # returns the sequence
+        @test ev("(mapcar + [1 2 3] [10 20 30] [100 200])") == [111, 222]
+        @test ev("(mapcar + [1 2] nil)") == []
+        @test ev("(mapcar list [1 2] [3 4])") == [Expr(:list, 1, 3), Expr(:list, 2, 4)]
+        @test ev("(mapcan (lambda (x) (vector x x)) [1 2])") == [1, 1, 2, 2]
+        @test ev("(some (lambda (a b) (and (= a b) a)) [1 2 3] [0 2])") == 2
+        @test ev("(every == [1 2 3] [1 2])") == true     # stops at the shortest
+        @test ev("(mapc 1+ [1 2])") == [1, 2]            # returns the sequence
     end
 
     @testset "subseq and elt out of bounds" begin
-        @test ev("(subseq #(1 2 3) 2 2)") == [2]
-        @test ev("(subseq #(1 2 3) 3 2)") == []
-        @test ev("(subseq #(1 2 3) 4)") == []
-        @test_throws BoundsError ev("(subseq #(1 2 3) 1 4)")
-        @test_throws BoundsError ev("(subseq #(1 2 3) 0 2)")
-        @test_throws BoundsError ev("(elt #(1 2) 3)")
-        @test_throws BoundsError ev("(aref #(1 2) 0)")
-        @test_throws BoundsError ev("(aref #2A((1 2) (3 4)) 3 1)")
-        @test ev("(aref #2A((1 2) (3 4)) 2 1)") == 3
+        @test ev("(subseq [1 2 3] 2 2)") == [2]
+        @test ev("(subseq [1 2 3] 3 2)") == []
+        @test ev("(subseq [1 2 3] 4)") == []
+        @test_throws BoundsError ev("(subseq [1 2 3] 1 4)")
+        @test_throws BoundsError ev("(subseq [1 2 3] 0 2)")
+        @test_throws BoundsError ev("(elt [1 2] 3)")
+        @test_throws BoundsError ev("(aref [1 2] 0)")
+        @test_throws BoundsError ev("(aref (matrix [[1 2] [3 4]]) 3 1)")
+        @test ev("(aref (matrix [[1 2] [3 4]]) 2 1)") == 3
     end
 
     @testset "reduce: keywords" begin
-        @test ev("(reduce + #(5) )") == 5
-        @test ev("(reduce list #(1 2 3))") == Expr(:list, Expr(:list, 1, 2), 3)
-        @test ev("(reduce list #(1 2 3) :from-end t)") == Expr(:list, 1, Expr(:list, 2, 3))
-        @test ev("(reduce list #(1 2) :initial-value 0)") == Expr(:list, Expr(:list, 0, 1), 2)
-        @test ev("(reduce + #(1 2) :from-end nil :initial-value 1)") == 4
-        @test_throws ArgumentError ev("(reduce + #(1) :initial-valu 1)")
-        @test_throws ArgumentError ev("(reduce + #(1) 5 6)")
-        @test_throws ArgumentError ev("(reduce + #(1) :from-end)")
+        @test ev("(reduce + [5] )") == 5
+        @test ev("(reduce list [1 2 3])") == Expr(:list, Expr(:list, 1, 2), 3)
+        @test ev("(reduce list [1 2 3] :from-end t)") == Expr(:list, 1, Expr(:list, 2, 3))
+        @test ev("(reduce list [1 2] :initial-value 0)") == Expr(:list, Expr(:list, 0, 1), 2)
+        @test ev("(reduce + [1 2] :from-end nil :initial-value 1)") == 4
+        @test_throws ArgumentError ev("(reduce + [1] :initial-valu 1)")
+        @test_throws ArgumentError ev("(reduce + [1] 5 6)")
+        @test_throws ArgumentError ev("(reduce + [1] :from-end)")
     end
 
     @testset "format" begin
@@ -92,16 +92,16 @@ using Lia
     end
 
     @testset "make-array: dims" begin
-        @test size(ev("(make-array #(2 3))")) == (2, 3)
+        @test size(ev("(make-array [2 3])")) == (2, 3)
         @test size(ev("(make-array (vector 2 3 4))")) == (2, 3, 4)
         @test size(ev("(make-array '(2 3))")) == (2, 3)
         @test size(ev("(make-array 0)")) == (0,)
-        @test ev("(make-array #(2 2) :initial-element 0)") == zeros(Int, 2, 2)
+        @test ev("(make-array [2 2] :initial-element 0)") == zeros(Int, 2, 2)
         @test ev("(make-array 2 :element-type Int)") isa Vector{Int}
         @test ev("(make-array 2 :element-type Float32)") isa Vector{Float32}
         @test_throws ArgumentError ev("(make-array 2 :initial-element)")
         @test_throws Exception ev("(make-array -1)")
-        @test ev("(array-dimension (make-array #(2 3)) 2)") == 3
+        @test ev("(array-dimension (make-array [2 3]) 2)") == 3
         @test ev("(array-dimensions (make-array 4))") == [4]
     end
 
@@ -114,13 +114,13 @@ using Lia
         @test ev("(append nil (list 2))") == Expr(:list, 2)
         @test ev("(reverse (list 1 2))") == Expr(:list, 2, 1)
         @test ev("(subseq (list 1 2 3) 2)") == Expr(:list, 2, 3)
-        @test ev("(concatenate 'list #(1) (list 2))") == Expr(:list, 1, 2)
+        @test ev("(concatenate 'list [1] (list 2))") == Expr(:list, 1, 2)
         @test ev("(coerce (list 1 2) 'vector)") == [1, 2]
         @test ev("(last (list 1 2))") == 2
         @test ev("(null (list))") == true
         @test_throws ArgumentError ev("(rest 5)")
         @test_throws ArgumentError ev("(length 5)")
-        @test_throws ArgumentError ev("(concatenate 'foo #(1))")
+        @test_throws ArgumentError ev("(concatenate 'foo [1])")
         @test_throws ArgumentError ev("(coerce 1 'foo)")
     end
 
@@ -141,25 +141,25 @@ using Lia
         @test ev("(hash-table-keys h)", env) == []
         @test ev("(clrhash h)", env) === ev("h", env)
         @test ev("(maphash (lambda (k v) k) h)", env) === nothing
-        @test ev("(atom 1)") && ev("(atom nil)") && !ev("(atom #(1))") && !ev("(atom (list 1))")
+        @test ev("(atom 1)") && ev("(atom nil)") && !ev("(atom [1])") && !ev("(atom (list 1))")
         @test ev("(functionp 1+)") && !ev("(functionp 1)")
         @test ev("(rationalp 1)") && !ev("(rationalp 1.5)")
-        @test ev("(arrayp #2A((1)))") && !ev("(vectorp #2A((1)))")
+        @test ev("(arrayp (matrix [[1]]))") && !ev("(vectorp (matrix [[1]]))")
     end
 
     @testset "linear algebra and statistics: errors" begin
-        @test_throws DimensionMismatch ev("(dot #(1 2) #(1 2 3))")
-        @test_throws Exception ev("(inv #2A((1 2) (2 4)))")
-        @test_throws DimensionMismatch ev("(* #2A((1 2) (3 4)) #(1 2 3))")
-        @test ev("(tr #2A((1 2) (3 4)))") == 5
-        @test ev("(cross #(1 0 0) #(0 1 0))") == [0, 0, 1]
-        @test ev("(var #(1 2 3))") ≈ 1.0
-        @test ev("(median #(1 2 3 4))") == 2.5
+        @test_throws DimensionMismatch ev("(dot [1 2] [1 2 3])")
+        @test_throws Exception ev("(inv (matrix [[1 2] [2 4]]))")
+        @test_throws DimensionMismatch ev("(* (matrix [[1 2] [3 4]]) [1 2 3])")
+        @test ev("(tr (matrix [[1 2] [3 4]]))") == 5
+        @test ev("(cross [1 0 0] [0 1 0])") == [0, 0, 1]
+        @test ev("(var [1 2 3])") ≈ 1.0
+        @test ev("(median [1 2 3 4])") == 2.5
     end
 
     @testset "core names do not leak and are imported" begin
         e = new_env()
-        @test ev("(mapcar 1+ #(1))", e) == [2]
+        @test ev("(mapcar 1+ [1])", e) == [2]
         @test !isdefined(Main, :mapcar)
     end
 end

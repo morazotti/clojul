@@ -7,4 +7,4 @@
 (defmacro my-unless (c &rest body) `(if ,c nil (progn ,@body)))
 (format t "~a~%" (my-unless false 1 2))
 (format t "~a~%" (-> 4 sqrt (+ 1)))
-(format t "~a~%" (->> #(1 2 3) (mapcar (lambda (x) (* x x))) (apply +)))
+(format t "~a~%" (->> [1 2 3] (mapcar (lambda (x) (* x x))) (apply +)))

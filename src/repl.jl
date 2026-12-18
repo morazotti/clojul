@@ -210,7 +210,12 @@ function repl_tty(; history::Bool=true, env::CEnv=user_env())
         push!(entries, text)
         _remember!(text)
         REPL.history_reset_state(hp)
-        _repl_eval(text, stdout, stdout, env)
+        try
+            _repl_eval(text, stdout, stdout, env)
+        catch e
+            e isa InterruptException || rethrow()
+            println(stdout, "^C")   # Ctrl-C during the eval: back to the prompt
+        end
     end
     history && _save_history(entries)
     nothing
@@ -266,16 +271,19 @@ function setup_user_env!()
 end
 
 const USAGE = """
-usage: lia [--env=DIR] [options] [file.lisp [args...]]
+usage: lia [--env=DIR] [options] [file.lia [args...]]
   (no arguments)     starts the REPL (Tab completes \\alpha to α)
-  file.lisp          runs the file
+  file.lia           runs the file
   -e EXPR            evaluates EXPR and prints the result
   --read-eval        enables #. (read-eval) everywhere, files included
   --no-read-eval     disables #. everywhere (default: on in the REPL and -e, off in files)
-  -i file.lisp       runs the file and enters the REPL
-  new NAME           creates a project folder (Project.toml, src/main.lisp, README.md)
-  compile file.lisp [-o out.jl]
-                     generates .jl modules (one per .lisp; (load ...) becomes include)
+  -i file.lia        runs the file and enters the REPL
+  compile file.lia [-o out.jl]
+                     generates .jl modules (one per .lia/.lisp; (load ...) becomes include)
+  new NAME           creates the project skeleton NAME/ (Project.toml, src/main.lia, README.md)
+  --server [PORT] [--port-file FILE]
+                     nREPL-like server on 127.0.0.1 (random port by default; the port
+                     goes to stdout and to FILE, default .lia-port); see docs/server.md
   --env=DIR          user package environment (else JULIA_PROJECT, else Project.toml
                      in the current directory, else Julia's global @v#.#)
   -h, --help         this help
@@ -290,6 +298,7 @@ function main(args::AbstractVector{<:AbstractString}=ARGS)
     end
     isempty(args) && (_interactive_repl(); return 0)
     a = args[1]
+    a == "--server" && return server_main(args[2:end])
     a == "compile" && return compile_main(args[2:end])
     a == "new" && return new_main(args[2:end])
     env = user_env()

@@ -60,7 +60,7 @@ using Test
         @test userdir(; dir=env2) == repr(env2)
 
         # LOAD_PATH: the user's environment goes right after Lia's ("@")
-        @test loadpath("--env=$env1") == "#(\"@\" \"$env1\" \"@v#.#\" \"@stdlib\")"
+        @test loadpath("--env=$env1") == "[\"@\" \"$env1\" \"@v#.#\" \"@stdlib\"]"
         @test userdir("--env=$env1") == repr(env1)
 
         # (using X), a file argument and JuliaProject.toml also see the package
@@ -79,7 +79,7 @@ using Test
         @test occursin("42", repl)
 
         # no environment: the global one (@v#.#), LOAD_PATH intact
-        @test loadpath() == "#(\"@\" \"@v#.#\" \"@stdlib\")"
+        @test loadpath() == "[\"@\" \"@v#.#\" \"@stdlib\"]"
         @test userdir() == repr(joinpath(depot, "environments", "v$(VERSION.major).$(VERSION.minor)"))
     end
 

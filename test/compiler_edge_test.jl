@@ -25,14 +25,14 @@ using Lia
         @test_throws MethodError ev("(1 2)")
         @test_throws MethodError ev("(\"s\" 1)")
         @test_throws MethodError ev("(+ 1 \"a\")")
-        @test_throws BoundsError ev("(setf (aref #(1 2) 5) 1)")
+        @test_throws BoundsError ev("(setf (aref [1 2] 5) 1)")
     end
 
     @testset "nil / t / let" begin
         @test ev("(let ((x nil)) (if x 1 2))") == 2
         @test ev("(let ((x 1) (x 2)) x)") == 2   # repeated: the last one wins
         @test ev("(let* ((x 1) (x (+ x 1))) x)") == 2
-        @test ev("(let (a b) #(a b))") == [nothing, nothing]
+        @test ev("(let (a b) [a b])") == [nothing, nothing]
         @test ev("(cond (1))") == 1
         @test ev("(and nil (error \"nunca\"))") === nothing
         @test ev("(or 1 (error \"nunca\"))") == 1
@@ -41,8 +41,8 @@ using Lia
     end
 
     @testset "lambda: &optional, &rest, &key" begin
-        @test ev("((lambda (&optional a (b a)) #(a b)) 1)") == [1, 1]
-        @test ev("((lambda (&optional (a 1) &rest r) #(a r)) 5 6 7)") == Any[5, (6, 7)]
+        @test ev("((lambda (&optional a (b a)) [a b]) 1)") == [1, 1]
+        @test ev("((lambda (&optional (a 1) &rest r) [a r]) 5 6 7)") == Any[5, (6, 7)]
         @test ev("((lambda (&rest r) (length r)))") == 0
         f = ev("(lambda (&key a (b 2)) (+ (if a a 0) b))")
         @test f() == 2 && f(b=5) == 5 && f(a=1, b=5) == 6
@@ -66,17 +66,17 @@ using Lia
         # setf returns the last value
         @test e("(let ((a 0) (b 0)) (setf a 1 b 2))") == 2
         # setf on a matrix uses 1-based indices
-        @test e("(let ((m #2A((1 2) (3 4)))) (setf (aref m 1 2) 9) m)") == [1 9; 3 4]
+        @test e("(let ((m (matrix [[1 2] [3 4]]))) (setf (aref m 1 2) 9) m)") == [1 9; 3 4]
         @test e("(let ((h (make-hash-table))) (setf (gethash :a h) 1 (gethash :b h) 2) (+ (gethash :a h) (gethash :b h)))") == 3
     end
 
     @testset "loops" begin
         @test ev("(let ((n 0)) (dotimes (i 0) (setf n 1)) n)") == 0
         @test ev("(dotimes (i 3))") === nothing
-        @test ev("(let ((n 0)) (dolist (x #()) (setf n 1)) n)") == 0
+        @test ev("(let ((n 0)) (dolist (x []) (setf n 1)) n)") == 0
         # nil is the empty list
         @test ev("(let ((n 0)) (dolist (x nil) (setf n 1)) n)") == 0
-        @test ev("(let ((s 0)) (dolist (x #(1 2 3)) (setf s (+ s x))) s)") == 6
+        @test ev("(let ((s 0)) (dolist (x [1 2 3]) (setf s (+ s x))) s)") == 6
         # per-iteration capture, also nested
         env = Lia.new_env()
         Lia.eval_string("(defparameter *fs* (make-hash-table))", env)
@@ -121,9 +121,9 @@ using Lia
     end
 
     @testset "arrays and Dict" begin
-        @test ev("#3A(((1 2) (3 4)) ((5 6) (7 8)))")[2, 1, 2] == 6   # 1-based indices
-        @test size(ev("#3A(((1 2) (3 4)) ((5 6) (7 8)))")) == (2, 2, 2)
-        @test ev("#()") == []
+        @test ev("(reshape [1 5 3 7 2 6 4 8] 2 2 2)")[2, 1, 2] == 6   # 1-based indices
+        @test size(ev("(reshape [1 5 3 7 2 6 4 8] 2 2 2)")) == (2, 2, 2)
+        @test ev("[]") == []
         @test ev("{}") == Dict()
         @test ev("(let ((m {:a {:b 1}})) (:b (:a m)))") == 1
         @test ev("(:a {:a nil} 9)") === nothing   # key present with nil
@@ -138,7 +138,7 @@ using Lia
         @test ev("(-> 10 (- 1) (- 2))") == 7
         @test ev("(->> 10 (- 1) (- 2))") == 11
         @test ev("(-> 2 (* 3) sqrt)") == sqrt(6)
-        @test ev("(-> #(3 1 2) sort first)") == 1
+        @test ev("(-> [3 1 2] sort first)") == 1
     end
 
     @testset "CompileError: message" begin
@@ -156,12 +156,12 @@ end
     ev("(defmacro m (&rest r) `(list ,@r))", env)
 
     @testset "suffix form" begin
-        @test ev("(sort #(3 1 2) :rev nil)") == [1, 2, 3]
-        @test ev("(sort #(3 1 2) :rev t :by -)") == [1, 2, 3]
+        @test ev("(sort [3 1 2] :rev nil)") == [1, 2, 3]
+        @test ev("(sort [3 1 2] :rev t :by -)") == [1, 2, 3]
         @test ev("(sort '(3 1 2) :rev t)") == [3, 2, 1]
         @test ev("(sort (list 3 1 2) < :rev t)") == Expr(:list, 3, 2, 1)
-        @test ev("(-> #(3 1 2) (sort :rev t))") == [3, 2, 1]
-        @test ev("(Base.sort #(3 1 2) :rev t)") == [3, 2, 1]
+        @test ev("(-> [3 1 2] (sort :rev t))") == [3, 2, 1]
+        @test ev("(Base.sort [3 1 2] :rev t)") == [3, 2, 1]
         @test ev("(g :b (+ 1 2))", env) == Expr(:list, 1, 3)
         @test ev("(h 1 :z 3)", env) == Expr(:list, 1, 0, 3)
         @test ev("(h 1 2 :z 3)", env) == Expr(:list, 1, 2, 3)
@@ -181,11 +181,11 @@ end
 
     @testset "unknown or repeated kwarg" begin
         @test_throws MethodError ev("(g :zz 1)", env)
-        @test_throws Exception ev("(sort #(3 1 2) :rev t :rev nil)")
+        @test_throws Exception ev("(sort [3 1 2] :rev t :rev nil)")
     end
 
     @testset "sort aliases" begin
-        @test ev("(stable-sort #(3 1 2) :rev t)") == [3, 2, 1]
+        @test ev("(stable-sort [3 1 2] :rev t)") == [3, 2, 1]
     end
 
     @testset "user functions with &rest" begin

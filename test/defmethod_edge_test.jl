@@ -51,10 +51,10 @@ using Lia
         ev("(defmethod p ((v (vector double-float))) :vf)", env)
         ev("(defmethod p ((v (vector fixnum))) :vi)", env)
         ev("(defmethod p ((m (simple-array double-float (* *)))) :mat)", env)
-        @test ev("(p #(1.0 2.0))", env) == :vf
-        @test ev("(p #(1 2))", env) == :vi
-        @test ev("(p #2A((1.0 2.0) (3.0 4.0)))", env) == :mat
-        @test_throws MethodError ev("(p #(\"a\"))", env)
+        @test ev("(p [1.0 2.0])", env) == :vf
+        @test ev("(p [1 2])", env) == :vi
+        @test ev("(p (matrix [[1.0 2.0] [3.0 4.0]]))", env) == :mat
+        @test_throws MethodError ev("(p [\"a\"])", env)
     end
 
     @testset "kebab and interop with Julia types" begin

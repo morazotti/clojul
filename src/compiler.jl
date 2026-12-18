@@ -330,13 +330,43 @@ function _lambda(ll, body, env)
     params, names = _lambda_list(ll, env, decls)
     Expr(:function, Expr(:tuple, params...), _body_or_nil(body, _bind(_cross(env), names)))
 end
+# Safepoint at the top of each generated loop iteration: Julia delivers SIGINT (Ctrl-C /
+# the server's `interrupt`) only at safepoints, and an allocation-free loop has none.
+const LOOP_SAFEPOINTS = Ref(true)
+_loop_body(body) = LOOP_SAFEPOINTS[] ? Expr(:block, Expr(:call, GlobalRef(Base.GC, :safepoint)), body) : body
+
 _body_or_nil(forms, env) = isempty(forms) ? Expr(:block, nothing) : _body(forms, env)
 
 # ---- special forms -------------------------------------------------------
 
 const SPECIAL = Dict{Symbol,Function}()
+# Square brackets: `[x y]` is a Vector for the reader; in the parameter/binding position of
+# these forms (name => argument position) it stands for the list `(x y)`. In let/let* a vector
+# of non-lists is flat, `[x 1 y 2]` = `((x 1) (y 2))`.
+const BRACKET_POS = Dict("lambda" => 1, "defun" => 2, "defmacro" => 2, "defgeneric" => 2,
+                         "defmethod" => 2, "dotimes" => 1, "dolist" => 1,
+                         "multiple-value-bind" => 1, "let" => 1, "let*" => 1,
+                         "do" => 1, "do*" => 1)
+
+function _bracket_list(x::AbstractVector, flat::Bool, who)
+    if flat && !all(_islist, x)
+        iseven(length(x)) || throw(CompileError("($who ...): [name value ...] needs an even number of forms"))
+        return Expr(:list, (Expr(:list, x[i], x[i+1]) for i in 1:2:length(x))...)
+    end
+    Expr(:list, x...)
+end
+
+function _norm_brackets(name, a)
+    pos = BRACKET_POS[name]
+    (pos <= length(a) && a[pos] isa AbstractVector) || return a
+    a = copy(a)
+    a[pos] = _bracket_list(a[pos], name in ("let", "let*"), name)
+    a
+end
+
 macro special(name, args, env, body)
-    :(SPECIAL[Symbol($name)] = ($(esc(args)), $(esc(env))) -> $(esc(body)))
+    norm = haskey(BRACKET_POS, name) ? :($(esc(args)) = _norm_brackets($name, $(esc(args)))) : nothing
+    :(SPECIAL[Symbol($name)] = ($(esc(args)), $(esc(env))) -> ($norm; $(esc(body))))
 end
 
 # Runtime of with-open-file: the opened stream, or nothing when the options say not to open it.
@@ -1117,7 +1147,7 @@ end
     n = compile_form(spec.args[2], e)
     _nil_block(e) do be
         Expr(:for, Expr(:(=), v, Expr(:call, :(:), 0, Expr(:call, :-, n, 1))),
-             _body_or_nil(a[2:end], _bind(be, [v])))
+             _loop_body(_body_or_nil(a[2:end], _bind(be, [v]))))
     end
 end
 @special "dolist" a e begin
@@ -1128,7 +1158,7 @@ end
     v = kebab_to_snake(spec.args[1])
     seq = compile_form(spec.args[2], e)
     _nil_block(e) do be
-        Expr(:for, Expr(:(=), v, Expr(:call, _R(@__MODULE__, :_seq), seq)), _body_or_nil(a[2:end], _bind(be, [v])))
+        Expr(:for, Expr(:(=), v, Expr(:call, _R(@__MODULE__, :_seq), seq)), _loop_body(_body_or_nil(a[2:end], _bind(be, [v]))))
     end
 end
 
@@ -1257,7 +1287,7 @@ end
 @special "while" a e begin
     _arity("while", a, 1, typemax(Int))
     _nil_block(e) do be
-        Expr(:block, Expr(:while, _test(compile_form(a[1], be)), _body_or_nil(a[2:end], be)), nothing)
+        Expr(:block, Expr(:while, _test(compile_form(a[1], be)), _loop_body(_body_or_nil(a[2:end], be))), nothing)
     end
 end
 
@@ -1299,7 +1329,7 @@ function _do(name, a, e)
     end
     end_test, results = a[2].args[1], a[2].args[2:end]
     loop = Expr(:while, Expr(:call, :!, _test(compile_form(end_test, env))),
-                Expr(:block, _body_or_nil(a[3:end], env), steps...))
+                _loop_body(Expr(:block, _body_or_nil(a[3:end], env), steps...)))
     Expr(:let, Expr(:block, assigns...), Expr(:block, loop, _body_or_nil(results, env)))
 end
 @special "do" a e _do("do", a, e)

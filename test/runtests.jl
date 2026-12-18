@@ -8,6 +8,7 @@ using Lia
     @test Lia isa Module
     include("reader_test.jl")
     include("reader_edge_test.jl")
+    include("brackets_edge_test.jl")
     include("compiler_test.jl")
     include("compiler_edge_test.jl")
     include("compiler_names_test.jl")
@@ -62,12 +63,14 @@ using Lia
     include("aot_edge_test.jl")
     include("startup_test.jl")
     include("include_lisp_test.jl")
+    include("interrupt_test.jl")
     include("include_lisp_edge_test.jl")
     include("repl_test.jl")
     include("repl_tty_test.jl")
+    include("new_test.jl")
+    include("server_test.jl")
     include("user_env_test.jl")
     include("pkgs_test.jl")
-    include("new_test.jl")
     include("install_test.jl")
     include("v2_integration_test.jl")
 end

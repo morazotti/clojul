@@ -12,8 +12,8 @@ errpos(s) = try rse(s); nothing catch e; e isa ReaderError ? (e.line, e.col) : n
 
 @testset "reader (edge cases)" begin
     @testset "EOF in each context" begin
-        for s in ["(", "(a", "{:a", "{:a 1", "#(", "#(1", "\"abc", "\"a\\", "#|", "#| a",
-                  "#| a #| b |#", "#\\", "#'", "'", "`", ",", ",@", "#c(1 2", "#2A", "#2A((1 2)"]
+        for s in ["(", "(a", "{:a", "{:a 1", "[", "[1", "\"abc", "\"a\\", "#|", "#| a",
+                  "#| a #| b |#", "#\\", "#'", "'", "`", ",", ",@"]
             @test_throws ReaderError rse(s)
         end
         @test_throws ReaderError rse("")
@@ -39,7 +39,7 @@ errpos(s) = try rse(s); nothing catch e; e isa ReaderError ? (e.line, e.col) : n
         @test errpos(" )") == (1, 2)
         @test errpos("\n}") == (2, 1)
         @test errpos("]") == (1, 1)
-        @test errpos("(a [b])") == (1, 4)
+        @test errpos("(a [b)") == (1, 6)
         e = try rse("(a\n  (b"); catch e; e end
         @test e isa ReaderError && (e.line, e.col) == (2, 3)   # the inner list
         @test occursin("line 2", sprint(showerror, e))
@@ -66,25 +66,10 @@ errpos(s) = try rse(s); nothing catch e; e isa ReaderError ? (e.line, e.col) : n
         @test rse("Σ") !== rse("σ")                  # case-sensitive in Unicode
     end
 
-    @testset "irregular #nA and edge cases" begin
-        @test rse("#2A((1 2 3)(4 5 6))") == [1 2 3; 4 5 6]
-        @test size(rse("#2A((1 2 3)(4 5 6))")) == (2, 3)
-        @test rse("#2A((1 2) #(3 4))") == [1 2; 3 4]
-        @test rse("#1A(1 2 3)") == Any[1, 2, 3]
-        @test size(rse("#3A(((1 2)(3 4))((5 6)(7 8)))")) == (2, 2, 2)
-        @test rse("#3A(((1 2)(3 4))((5 6)(7 8)))")[2, 1, 2] == 6
-        @test size(rse("#2A()")) == (0, 0)
-        @test size(rse("#2A(())")) == (1, 0)
-        @test_throws ReaderError rse("#2A((1 2)(3))")           # uneven rows
-        @test_throws ReaderError rse("#2A((1)(2 3))")
-        @test_throws ReaderError rse("#2A(1 2)")                # missing a level
-        @test_throws ReaderError rse("#2A((1 2) 3)")
-        @test_throws ReaderError rse("#2A")
-        @test_throws ReaderError rse("#2A x")
-        @test_throws ReaderError rse("#0A(1)")
-        @test_throws ReaderError rse("#2")
-        @test_throws ReaderError rse("#5B(1)")
-        @test_throws ReaderError rse("#3A((1 2)(3 4))")         # too few levels
+    @testset "removed #(, #nA and #c" begin
+        for t in ("#(1 2)", "#2A((1 2)(3 4))", "#1A(1 2 3)", "#2A", "#0A(1)", "#2", "#c(1 2)", "#C(1 2)")
+            @test_throws ReaderError rse(t)
+        end
         @test errpos("#2A((1 2)(3))") == (1, 1)
     end
 
@@ -147,9 +132,6 @@ errpos(s) = try rse(s); nothing catch e; e isa ReaderError ? (e.line, e.col) : n
         @test_throws ReaderError rse("\"\\x\"")
         @test_throws ReaderError rse("\"\\u12\"")
         @test_throws ReaderError rse("\"\\uZZZZ\"")
-        @test_throws ReaderError rse("#c(1 2 3)")
-        @test_throws ReaderError rse("#c(1 (2))")
-        @test rse("#C(1 2)") === Complex(1, 2)
         @test_throws ReaderError rse("#{1}")
         @test_throws ReaderError rse("#_ x")
         @test_throws ReaderError rse("#?(:clj 1)")

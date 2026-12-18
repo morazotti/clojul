@@ -6,9 +6,9 @@ no lists). A loop with no keywords, `(loop body...)`, repeats until a `return`.
 
 ```lisp
 (loop for i from 1 to 5 collect (* i i))          ;=> [1, 4, 9, 16, 25]
-(loop for x in #(1 2 3) sum x)                    ;=> 6
+(loop for x in [1 2 3] sum x)                    ;=> 6
 (loop for i from 10 downto 1 by 3 collect i)      ;=> [10, 7, 4, 1]
-(loop for (a b) in #(#(1 2) #(3 4)) collect (+ a b))   ;=> [3, 7]
+(loop for (a b) in [[1 2] [3 4]] collect (+ a b))   ;=> [3, 7]
 (loop for x = 1 then (* 2 x) repeat 5 collect x)  ;=> [1, 2, 4, 8, 16]
 (loop with s = 0 for i below 5
       do (setf s (+ s i))
@@ -53,8 +53,8 @@ a single kind of accumulation: `collect` and `sum` together are a
 `thereis` cannot be mixed with default accumulation either.
 
 ```lisp
-(loop for x across #(3 1 2) maximize x)              ;=> 3
-(loop for x in #(1 2 3) always (> x 0))              ;=> true
+(loop for x across [3 1 2] maximize x)              ;=> 3
+(loop for x in [1 2 3] always (> x 0))              ;=> true
 (loop for k being the hash-keys of {:a 1} using (hash-value v)
       collect (tuple k v))                           ;=> [(:a, 1)]
 (loop named outer for i below 3 do

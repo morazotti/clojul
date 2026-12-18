@@ -7,7 +7,8 @@
 #
 # Sugar: 'x -> (quote x); `x -> (quasiquote x); ,x -> (unquote x);
 # ,@x -> (unquote_splice x), all as Expr. Comments: ; and #| |# (nestable).
-# # dispatch: #'f (read as f), #(...), #nA(...), #c(re im), #x #b #o, #\c.
+# [a b c] reads as a Vector. # dispatch: #'f (read as f), #x #b #o, #\c.
+# (#(...), #nA(...) and #c(...) were removed: a clear error points to [...], (matrix ...), (complex re im).)
 # Conditional reading: #+ expr form / #- expr form (see FEATURES). #.expr (read-eval, see READ_EVAL). Out of scope: #p.
 
 struct ReaderError <: Exception
@@ -82,12 +83,7 @@ function _read_one!(r::PosReader, closer)
     _skip_ws!(r)
     c = _peek(r)
     c === nothing && return EOF_MARK
-    if c in "[]"
-        line, col = r.line, r.col
-        _next!(r)
-        throw(ReaderError("square brackets do not exist in the dialect; use #(...) for a vector", line, col))
-    end
-    if c in ")}"
+    if c in ")]}"
         c == closer && return CLOSE
         line, col = r.line, r.col
         _next!(r)
@@ -121,6 +117,8 @@ end
 function _dispatch!(r::PosReader, c::Char)
     if c == '('
         _next!(r); items, = _read_seq!(r, ')', "list"); Expr(:list, items...)
+    elseif c == '['
+        _next!(r); items, = _read_seq!(r, ']', "vector"); convert(Vector{Any}, items)
     elseif c == '{'
         _next!(r); items, line, col = _read_seq!(r, '}', "dictionary")
         isodd(length(items)) && throw(ReaderError("dictionary needs an even number of forms", line, col))
@@ -256,37 +254,6 @@ end
 
 # ---- # dispatch -------------------------------------------------------------
 
-# The elements of a "sequence" for #nA: list or vector.
-_seq_items(x::Expr) = x.head === :list ? x.args : nothing
-_seq_items(x::Vector) = x
-_seq_items(x) = nothing
-
-function _read_array!(r::PosReader, n::Int, line, col)
-    n >= 1 || throw(ReaderError("#nA needs n >= 1", line, col))
-    x = _read_form!(r, nothing, "form after #$(n)A", line, col)
-    _seq_items(x) === nothing && throw(ReaderError("#$(n)A expects a list of elements", line, col))
-    dims = Int[]
-    cur = x
-    for k in 1:n
-        items = _seq_items(cur)
-        items === nothing && throw(ReaderError("#$(n)A: missing nesting levels (level $k)", line, col))
-        push!(dims, length(items))
-        k < n && (isempty(items) ? (dims = vcat(dims, zeros(Int, n - k)); break) : (cur = items[1]))
-    end
-    a = Array{Any}(undef, dims...)
-    function fill_level!(sub, depth, idx)
-        items = _seq_items(sub)
-        (items === nothing || length(items) != dims[depth]) &&
-            throw(ReaderError("#$(n)A: irregular dimensions (level $depth)", line, col))
-        for (i, it) in enumerate(items)
-            depth == n ? (a[idx..., i] = it) : fill_level!(it, depth + 1, (idx..., i))
-        end
-    end
-    isempty(a) && return a
-    fill_level!(x, 1, ())
-    a
-end
-
 function _read_radix!(r::PosReader, base::Int, line, col, name)
     tok = _read_token!(r)
     v = tryparse(BigInt, tok; base=base)
@@ -299,9 +266,7 @@ function _read_hash!(r::PosReader)
     _next!(r)
     c = _peek(r)
     if c == '('
-        _next!(r)
-        items, = _read_seq!(r, ')', "vector")
-        convert(Vector{Any}, items)
+        throw(ReaderError("#(...) was removed: write [...] for a vector", line, col))
     elseif c == '\''
         _next!(r)
         _read_form!(r, nothing, "form after #'", line, col)
@@ -319,22 +284,9 @@ function _read_hash!(r::PosReader)
         _next!(r)
         _read_char!(r, line, col)
     elseif c !== nothing && isdigit(c)
-        buf = IOBuffer()
-        while (d = _peek(r)) !== nothing && isdigit(d)
-            write(buf, _next!(r))
-        end
-        n = parse(Int, String(take!(buf)))
-        _peek(r) in ('A', 'a') || throw(ReaderError("dispatch '#$n' not supported (only #nA)", line, col))
-        _next!(r)
-        _read_array!(r, n, line, col)
+        throw(ReaderError("#nA(...) was removed: write (matrix [[1 2] [3 4]]) for a matrix", line, col))
     elseif c in ('c', 'C')
-        _next!(r)
-        _peek(r) == '(' || throw(ReaderError("#c expects a list (#c(re im))", line, col))
-        _next!(r)
-        items, = _read_seq!(r, ')', "complex number")
-        (length(items) == 2 && all(x -> x isa Real, items)) ||
-            throw(ReaderError("#c expects two real numbers (#c(re im))", line, col))
-        Complex(items[1], items[2])
+        throw(ReaderError("#c(re im) was removed: write (complex re im)", line, col))
     elseif c in ('x', 'X')
         _next!(r); _read_radix!(r, 16, line, col, "x")
     elseif c in ('b', 'B')

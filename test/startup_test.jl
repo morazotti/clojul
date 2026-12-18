@@ -26,8 +26,8 @@ end
     env = new_env()
     @test eval_string("(+ 1 2)", env) == 3
     @test eval_string("(defun f (x) (* x 2)) (f 21)", env) == 42
-    @test print_str(eval_string("(mapcar (lambda (a b) (+ a b)) #(1 2 3) #(4 5 6))", env)) ==
-          print_str(eval_string("(mapcar (lambda (a b) (+ a b)) #(1 2 3) #(4 5 6))", new_env()))
+    @test print_str(eval_string("(mapcar (lambda (a b) (+ a b)) [1 2 3] [4 5 6])", env)) ==
+          print_str(eval_string("(mapcar (lambda (a b) (+ a b)) [1 2 3] [4 5 6])", new_env()))
     # defstruct with the same name as in the workload can be redefined in a new env
     @test eval_string("(defstruct ponto x y) (ponto-x (make-ponto :x 7 :y 1))", new_env()) == 7
     # errors remain errors

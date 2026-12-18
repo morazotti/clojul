@@ -4,14 +4,17 @@
 # compiled: a `defmacro`/`defun` only exists for the next form after it has been
 # evaluated (World Age; see `eval_form`).
 #
-# Source code extension: `.lisp`.
+# Source code extensions: `.lia` (preferred) and `.lisp`. For a name without extension,
+# the order here is the precedence: `util.lia` wins over `util.lisp`.
 
-const SOURCE_EXTS = (".lisp",)
+const SOURCE_EXTS = (".lia", ".lisp")
 
 """
     find_source(base; dirs=["."]) -> Union{String,Nothing}
 
-Looks for `base` (a relative path, with or without the `.lisp` extension) in `dirs`.
+Looks for `base` (a relative path, with or without the `.lia`/`.lisp` extension) in `dirs`.
+A name with an explicit extension matches only that file; without one, `base.lia` is tried
+before `base.lisp`.
 """
 function find_source(base::AbstractString; dirs=["."])
     for d in dirs
@@ -48,6 +51,54 @@ function load_string(src::AbstractString, env::CEnv=new_env())
     end
 end
 
+# ---- definitions registry (find-definition, doc/arglist in the server) ------------
+
+"Where and how a top-level `def*` form was evaluated: name, kind (`defun`...), file, position, arglist, docstring."
+struct DefInfo
+    kind::Symbol
+    name::String
+    file::String
+    line::Int
+    col::Int
+    arglist::String
+    doc::String
+end
+
+const DEF_KINDS = (:defun, :defmacro, :defgeneric, :defmethod, :defstruct, :defvar, :defparameter)
+
+# (module, name as written) -> definitions; a function can have several (defmethod)
+const DEFINITIONS = Dict{Tuple{Module,String},Vector{DefInfo}}()
+
+_doc_at(a, i) = length(a) > i && a[i] isa AbstractString ? String(a[i]) : ""
+
+"""
+    record_definition!(env, form, file, line, col)
+
+If `form` is a top-level `defun`/`defmacro`/`defgeneric`/`defmethod`/`defstruct`/`defvar`/
+`defparameter` (also inside a `progn`), registers it with the position where it starts.
+"""
+function record_definition!(env::CEnv, form, file::AbstractString, line::Int, col::Int)
+    _islist(form) || return
+    k = _head(form)
+    a = form.args[2:end]
+    if k === :progn
+        foreach(f -> record_definition!(env, f, file, line, col), a)
+        return
+    end
+    k in DEF_KINDS && !isempty(a) || return
+    nm = a[1]
+    nm = _islist(nm) && k === :defstruct && !isempty(nm.args) ? nm.args[1] : nm
+    name = print_str(nm)
+    arglist = k in (:defun, :defmacro, :defgeneric, :defmethod) && length(a) >= 2 ? print_str(a[2]) : ""
+    doc = k === :defstruct ? _doc_at(a, 2) :
+          k in (:defvar, :defparameter, :defgeneric) ? _doc_at(a, 3) :
+          length(a) > 3 ? _doc_at(a, 3) : ""   # defun/defmacro/defmethod: a lone string is the value
+    infos = get!(Vector{DefInfo}, DEFINITIONS, (env.mod, name))
+    filter!(d -> !(d.kind === k && (k !== :defmethod || d.arglist == arglist)), infos)
+    push!(infos, DefInfo(k, name, String(file), line, col, arglist, doc))
+    nothing
+end
+
 # Files being loaded (innermost last), as real paths: base for a relative
 # `(load ...)` and cycle detection.
 const LOADING = String[]
@@ -68,10 +119,11 @@ function _run_file(path::AbstractString, env::CEnv)
             line = r.line
             try
                 _skip_ws!(r)   # the form's line is that of its first token, not of a comment
-                line = r.line
+                line, col = r.line, r.col
                 f = read_file_form(r)
                 f === EOF_MARK && return nothing
                 eval_form(f, env)
+                record_definition!(env, f, real, line, col)
             catch e
                 e isa InterruptException && rethrow()
                 throw(FileError(e isa ReaderError ? string(path, ":", e.line, ":", e.col) : string(path, ":", line), e))
@@ -100,7 +152,7 @@ function load_file(path::AbstractString, env::CEnv=new_env(); err::IO=stderr)
     end
 end
 
-# `(load "file")`: evaluates another .lisp in `env`; the path is relative to the file
+# `(load "file")`: evaluates another .lia/.lisp in `env`; the path is relative to the file
 # being loaded (or to the working directory, if there is no current file).
 function include_lisp(env::CEnv, name)
     name isa AbstractString || throw(CompileError("load: expected a path (string), got $(print_str(name))"))
