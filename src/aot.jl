@@ -87,7 +87,7 @@ function _compile_file!(ctx::AotCtx, path::String, out::String)
             try
                 _skip_ws!(r)
                 line = r.line
-                f = read_form(r; eof_error=false, eof_value=EOF_MARK)
+                f = read_file_form(r)
                 f === EOF_MARK && break
                 if _is_load(f)
                     dir = dirname(real)

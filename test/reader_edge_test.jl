@@ -249,6 +249,23 @@ end
             @test_throws Exception Lia.compile_inline(inner)
         end
     end
+    # (load "f") typed in the REPL or passed to -e must not read the file with #. enabled
+    with_re(nothing) do
+        mktempdir() do d
+            f = joinpath(d, "f.lisp")
+            write(f, "(defvar re-y #.(+ 1 2))")
+            q = repr(f)
+            err = IOBuffer()
+            @test Lia.main(["-e", "(load $q)"]) == 1
+            out = IOBuffer(); errb = IOBuffer()
+            Lia._repl_eval("(load $q)", out, errb, Lia.new_env())
+            @test occursin("read-eval", String(take!(out)) * String(take!(errb)))
+            @test Lia.READ_EVAL_INTERACTIVE[] == false
+            # explicit --read-eval enables it
+            @test Lia.main(["--read-eval", "-e", "(load $q)"]) == 0
+            Lia.READ_EVAL[] = nothing
+        end
+    end
     # the interactive default is restored after an error inside the REPL/-e
     Lia.READ_EVAL[] = nothing
     Lia.main(["-e", "(+ 1"])

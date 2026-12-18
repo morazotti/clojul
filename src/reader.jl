@@ -237,6 +237,11 @@ function with_interactive_read_eval(f, on::Bool=true)
     end
 end
 
+# Reads the next form of a file or string being loaded: `#.` there only runs if the user
+# turned read-eval on explicitly (READ_EVAL), never because we were called from the REPL or -e.
+read_file_form(r::PosReader) =
+    with_interactive_read_eval(() -> read_form(r; eof_error=false, eof_value=EOF_MARK), false)
+
 # After "#.": reads one form and evaluates it, through the compiler's own eval path
 # (`eval_form`, in the user environment); the value is the form read.
 function _read_eval!(r::PosReader, line, col)
