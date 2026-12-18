@@ -173,7 +173,7 @@ operators (`.+`) in symbols.
 | `#+linux x`, `#-linux x` | reads `x` only if the feature is (not) present |
 | `#.(+ 1 2)` | evaluates while reading: `3` (REPL and `-e` only, see [security](docs/reader.md#-read-eval)) |
 
-There is no `[ ]`: vectors are `#( )`. Clojure's `#` dispatches and reader
+There is no `[ ]`: vectors are `#( )`. Other `#` dispatches and reader
 macros (`#{}`, `#_`, `#?`, `#()` as an anonymous function, `^`, `@`, `~`, `~@`)
 do not exist. Details in [docs/reader.md](docs/reader.md).
 
@@ -260,7 +260,7 @@ and restarts (`handler-case`, `handler-bind`, `restart-case`, `define-condition`
 - a debugger: restarts are not offered at a prompt, they are only listed when
   an error is unhandled;
 - handlers and restarts across tasks (a task does not inherit the parent's);
-- Clojure's persistent data structures, namespaces and `require`.
+- Persistent data structures, namespaces and `require`.
 
 What v1 listed and v2 adds: special variables, the condition system and
 restarts, `values`, `defsetf`, `#+`, `#-`, `#.`, files, `loop`, `case`, `block`
