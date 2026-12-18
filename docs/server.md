@@ -85,6 +85,44 @@ Returns `new-session`.
 
 With `session`: closes that session. Without: closes the connection.
 
+### `load-file`
+
+`path` (a file). Evaluates it form by form in the session (like `(load ...)`; a relative
+`(load ...)` inside it is relative to the file), with `out`/`err` as in `eval`. No `value`
+messages. On error: `ex`, `line`, `column`, `file` (the real path) and status
+`["done","error"]`. A path that does not exist gets `err` and `["done","error"]`.
+
+### `complete`
+
+`prefix` (string; optional `limit`, default 1000). Response `completions`: a list of
+`{"candidate", "type", "symbol"}`, sorted. Sources: special forms, macros, names defined
+in the session, Lia core functions and the Julia names of `Base` and of the session's
+module (`sqr` → `sqrt`). `type` is `function`, `macro`, `special-form`, `variable`,
+`type` or `module`. If `prefix` has a `\` token (`\alp`), the candidates are the LaTeX/emoji
+names of the REPL (`type` `"latex"`, `candidate` `\alpha`, `symbol` `α`); an exact name
+gives just that one.
+
+### `doc`
+
+`symbol`. Response `found`, `kind`, `arglist` (list of strings) and `doc`. For names
+defined in the session (`defun`, `defmacro`, `defgeneric`, `defmethod`, `defstruct`,
+`defvar`, `defparameter`): the lambda list and the docstring (one `arglist` per
+`defmethod`). For Julia names: the docstring and the signatures of up to 10 methods.
+
+### `macroexpand`, `macroexpand-1`
+
+`code` (exactly one form). Response `expansion` (printed form): `macroexpand` expands the
+macro at the head until it is not a macro call, `macroexpand-1` expands one step. A
+read or macro error gets `ex` and `["done","error"]`.
+
+### `find-definition`
+
+`symbol`. Response `definitions`: a list of `{"kind", "file", "line", "column"}` (1-based)
+of the `def*` forms evaluated at the top level (also inside `progn`) through `eval`
+with `file`/`line`/`column`, `load-file` or `(load ...)`. Forms evaluated without `file`
+are not recorded. For a Julia function, the methods (up to 20) with `kind`
+`"julia-method"` and the file in Julia's sources.
+
 ## Errors
 
 A bad request (not JSON, unknown `op`, unknown session) gets a message with `err`

@@ -1,7 +1,8 @@
 # nREPL-like server: `lia --server [port]`.
 #
 # Local TCP socket (127.0.0.1); each message is one line of JSON (see docs/server.md).
-# Ops: eval, interrupt, describe, clone, close. Sessions have their own environment
+# Ops: eval, interrupt, describe, clone, close, load-file, complete, doc, macroexpand,
+# macroexpand-1, find-definition. Sessions have their own environment
 # (and so their own *1 *2 *3 *e); value, stdout, stderr and error come in separate
 # messages. Errors never take the server down.
 
@@ -213,7 +214,7 @@ comes from the middle of a file). Calls `emit(:value, str)` per form, and
 `emit(:error, (message, line, column))` on an error, which ends the evaluation.
 Returns `:ok`, `:error` or `:interrupted`.
 """
-function eval_text(emit, text::AbstractString, env::CEnv; line::Int=1, column::Int=1)
+function eval_text(emit, text::AbstractString, env::CEnv; line::Int=1, column::Int=1, file::AbstractString="")
     r = PosReader(IOBuffer(text), line, column)
     with_interactive_read_eval() do
         while true
@@ -225,6 +226,7 @@ function eval_text(emit, text::AbstractString, env::CEnv; line::Int=1, column::I
                 f === EOF_MARK && return :ok
                 v = eval_form(f, env)
                 _push_result!(env, v)
+                isempty(file) || record_definition!(env, f, file, fline, fcol)
                 emit(:value, Base.invokelatest(print_str, v))
             catch e
                 e isa InterruptException && return :interrupted
@@ -242,15 +244,10 @@ end
 _str(msg, k, default="") = (v = get(msg, k, default); v isa AbstractString ? String(v) : default)
 _int(msg, k, default) = (v = get(msg, k, default); v isa Integer ? Int(v) : default)
 
-function _handle_eval(srv, sess::Session, msg, send)
+# Runs `work(reply) -> status` in a task of the session (one at a time), with stdout/stderr
+# captured; sends the final status message.
+function _run_job(sess::Session, msg, send, work)
     id = _str(msg, "id")
-    code = get(msg, "code", nothing)
-    if !(code isa AbstractString)
-        return send(Dict("id" => id, "session" => sess.id, "err" => "eval: \"code\" (string) is required",
-                         "status" => ["done", "error"]))
-    end
-    line, col = _int(msg, "line", 1), _int(msg, "column", 1)
-    file = _str(msg, "file")
     reply(extra) = send(merge(Dict("id" => id, "session" => sess.id), extra))
     task = @async begin
         lock(sess.lock) do
@@ -258,10 +255,7 @@ function _handle_eval(srv, sess::Session, msg, send)
                 status = :ok
                 try
                     _capture_output((k, s) -> reply(Dict(String(k) => s))) do
-                        status = eval_text(code, sess.env; line=line, column=col) do kind, x
-                            kind === :value ? reply(Dict("value" => x)) :
-                            reply(Dict("ex" => x[1], "line" => x[2], "column" => x[3], "file" => file))
-                        end
+                        status = work(reply)
                     end
                 catch e   # a bug of ours, or an interrupt outside of an eval: report it, do not die
                     status = e isa InterruptException ? :interrupted : :error
@@ -273,6 +267,160 @@ function _handle_eval(srv, sess::Session, msg, send)
         end
     end
     sess.running[id] = task
+end
+
+function _handle_eval(srv, sess::Session, msg, send)
+    id = _str(msg, "id")
+    code = get(msg, "code", nothing)
+    if !(code isa AbstractString)
+        return send(Dict("id" => id, "session" => sess.id, "err" => "eval: \"code\" (string) is required",
+                         "status" => ["done", "error"]))
+    end
+    line, col = _int(msg, "line", 1), _int(msg, "column", 1)
+    file = _str(msg, "file")
+    _run_job(sess, msg, send, reply -> eval_text(code, sess.env; line=line, column=col, file=file) do kind, x
+        kind === :value ? reply(Dict("value" => x)) :
+        reply(Dict("ex" => x[1], "line" => x[2], "column" => x[3], "file" => file))
+    end)
+end
+
+function _handle_load_file(srv, sess::Session, msg, send)
+    id = _str(msg, "id")
+    path = _str(msg, "path")
+    if isempty(path) || !isfile(path)
+        return send(Dict("id" => id, "session" => sess.id, "err" => "load-file: file not found: $path",
+                         "status" => ["done", "error"]))
+    end
+    real = realpath(path)
+    _run_job(sess, msg, send, reply -> begin
+        push!(LOADING, real)
+        try
+            eval_text(read(real, String), sess.env; file=real) do kind, x
+                kind === :error && reply(Dict("ex" => x[1], "line" => x[2], "column" => x[3], "file" => real))
+            end
+        finally
+            pop!(LOADING)
+        end
+    end)
+end
+
+# ---- introspection -----------------------------------------------------------
+
+function _name_kind(env::CEnv, name::Symbol)
+    haskey(SPECIAL, name) && return "special-form"
+    haskey(env.macros, name) && return "macro"
+    s = kebab_to_snake(name)
+    for m in (env.mod, Base)
+        isdefined(m, s) || continue
+        v = Base.invokelatest(getfield, m, s)
+        return v isa Function ? "function" : v isa Type ? "type" : v isa Module ? "module" : "variable"
+    end
+    s in env.globals ? "variable" : ""
+end
+
+"Candidates for `prefix`: [(candidate, type)], without duplicates. LaTeX/emoji if it has a `\\` token."
+function complete_names(env::CEnv, prefix::AbstractString; limit::Int=1000)
+    out = Pair{String,String}[]
+    if occursin('\\', prefix)
+        cands, tok = latex_completions(prefix)
+        for c in cands
+            sym = haskey(REPL.REPLCompletions.latex_symbols, c) ? REPL.REPLCompletions.latex_symbols[c] :
+                  get(REPL.REPLCompletions.emoji_symbols, c, "")
+            # an exact name gives the symbol itself: report the name and the symbol
+            push!(out, (startswith(c, "\\") ? c : tok) => (isempty(sym) ? c : sym))
+        end
+        return [(String(k), "latex", v) for (k, v) in first(out, limit)]
+    end
+    seen = Dict{String,String}()
+    add(n, t) = (s = String(n); startswith(s, prefix) && !haskey(seen, s) && (seen[s] = t))
+    for n in keys(SPECIAL); add(n, "special-form"); end
+    for n in keys(env.macros); add(n, "macro"); end
+    for ((m, n), infos) in DEFINITIONS
+        m === env.mod && add(n, infos[1].kind === :defmacro ? "macro" : infos[1].kind in (:defvar, :defparameter) ? "variable" :
+                                infos[1].kind === :defstruct ? "type" : "function")
+    end
+    for n in env.globals; add(n, _name_kind(env, n)); end
+    for n in names(env.mod; all=true, imported=true)
+        startswith(String(n), r"[_#]") || add(n, _name_kind(env, n))
+    end
+    for n in Prelude.core_names(); add(n, "function"); end
+    for n in names(Base); startswith(String(n), r"[_#@]") || add(n, _name_kind(env, n)); end
+    ks = sort!(collect(keys(seen)))
+    [(k, seen[k], "") for k in first(ks, limit)]
+end
+
+function _julia_doc(env::CEnv, name::Symbol)
+    s = kebab_to_snake(name)
+    m = isdefined(env.mod, s) ? env.mod : Base
+    isdefined(m, s) || return nothing
+    v = Base.invokelatest(getfield, m, s)
+    text = try
+        strip(sprint(show, MIME("text/plain"), Base.Docs.doc(Base.Docs.Binding(parentmodule_of(m, s, v), s))))
+    catch
+        ""
+    end
+    (startswith(text, "No documentation found") ? "" : text), v
+end
+parentmodule_of(m, s, v) = v isa Function ? parentmodule(v) : v isa Type ? parentmodule(v) : m
+
+function _doc_response(env::CEnv, name::AbstractString)
+    sym = Symbol(name)
+    defs = get(DEFINITIONS, (env.mod, name), DefInfo[])
+    r = Dict{String,Any}("name" => name, "kind" => _name_kind(env, sym))
+    if !isempty(defs)
+        r["arglist"] = [d.arglist for d in defs if !isempty(d.arglist)]
+        r["doc"] = join((d.doc for d in defs if !isempty(d.doc)), "\n\n")
+        r["found"] = true
+    elseif (jd = _julia_doc(env, sym)) !== nothing
+        text, v = jd
+        r["doc"] = text
+        r["arglist"] = v isa Function ? [string(m) for m in first(collect(methods(v)), 10)] : String[]
+        r["found"] = true
+    else
+        r["found"] = r["kind"] != ""
+        r["doc"] = ""; r["arglist"] = String[]
+    end
+    r
+end
+
+function _definition_response(env::CEnv, name::AbstractString)
+    defs = [Dict{String,Any}("kind" => String(d.kind), "file" => d.file, "line" => d.line, "column" => d.col)
+            for d in get(DEFINITIONS, (env.mod, name), DefInfo[]) if !isempty(d.file)]
+    if isempty(defs)   # a Julia function: where its methods are defined
+        s = kebab_to_snake(Symbol(name))
+        for m in (env.mod, Base)
+            isdefined(m, s) && Base.invokelatest(getfield, m, s) isa Function || continue
+            for meth in first(collect(methods(Base.invokelatest(getfield, m, s))), 20)
+                f = String(meth.file)
+                push!(defs, Dict("kind" => "julia-method", "file" => isabspath(f) ? f : string(Base.find_source_file(f)),
+                                 "line" => Int(meth.line), "column" => 1))
+            end
+            break
+        end
+    end
+    defs
+end
+
+function _macroexpand_response(env::CEnv, code, once::Bool)
+    forms = read_all(code)
+    length(forms) == 1 || error("macroexpand: exactly one form expected, got $(length(forms))")
+    f = forms[1]
+    x = if once
+        h = _head(f)
+        h isa Symbol && haskey(env.macros, h) && !(kebab_to_snake(h) in env.locals) ? _expand(h, f.args[2:end], env) : f
+    else
+        macroexpand_form(f, env)
+    end
+    Base.invokelatest(print_str, x)
+end
+
+function _session_for(srv, conn_sessions, sid)
+    if isempty(sid)
+        isempty(conn_sessions) && push!(conn_sessions, new_session!(srv))
+        conn_sessions[1]
+    else
+        get(srv.sessions, sid, nothing)
+    end
 end
 
 function _handle(srv::LiaServer, conn_sessions::Vector{Session}, msg, send)
@@ -287,6 +435,12 @@ function _handle(srv::LiaServer, conn_sessions::Vector{Session}, msg, send)
                                      "julia" => string(VERSION)),
                   "ops" => Dict("eval" => "evaluates \"code\" (optional \"file\", \"line\", \"column\")",
                                 "interrupt" => "cancels the eval \"interrupt-id\" of the session",
+                                "load-file" => "evaluates the file \"path\" in the session",
+                                "complete" => "completions for \"prefix\" (names, Julia functions, \\\\latex)",
+                                "doc" => "doc and arglist of \"symbol\"",
+                                "macroexpand" => "expands the macros of the form \"code\"",
+                                "macroexpand-1" => "expands one level of the macro call \"code\"",
+                                "find-definition" => "where \"symbol\" was defined (file, line, column)",
                                 "describe" => "this description",
                                 "clone" => "creates a session (own environment)",
                                 "close" => "closes the session, or the connection if none is given")))
@@ -301,16 +455,36 @@ function _handle(srv::LiaServer, conn_sessions::Vector{Session}, msg, send)
         haskey(srv.sessions, sid) || return fail("unknown session: $sid")
         delete!(srv.sessions, sid); filter!(s -> s.id != sid, conn_sessions)
         done()
-    elseif op == "eval" || op == "interrupt"
-        sess = if isempty(sid)
-            isempty(conn_sessions) && push!(conn_sessions, new_session!(srv))
-            conn_sessions[1]
-        else
-            get(srv.sessions, sid, nothing)
-        end
+    elseif op in ("eval", "interrupt", "load-file", "complete", "doc", "macroexpand", "macroexpand-1", "find-definition")
+        sess = _session_for(srv, conn_sessions, sid)
         sess === nothing && return fail("unknown session: $sid")
+        sdone(extra) = send(merge(Dict("id" => id, "session" => sess.id, "status" => ["done"]), extra))
+        arg(k) = (v = get(msg, k, nothing); v isa AbstractString ? String(v) : nothing)
         if op == "eval"
             _handle_eval(srv, sess, msg, send)
+        elseif op == "load-file"
+            _handle_load_file(srv, sess, msg, send)
+        elseif op == "complete"
+            (p = arg("prefix")) === nothing && return fail("complete: \"prefix\" (string) is required")
+            lim = _int(msg, "limit", 1000)
+            sdone(Dict("prefix" => p,
+                       "completions" => [Dict{String,Any}("candidate" => c, "type" => t, "symbol" => y)
+                                         for (c, t, y) in complete_names(sess.env, p; limit=lim)]))
+        elseif op == "doc"
+            (n = arg("symbol")) === nothing && return fail("doc: \"symbol\" (string) is required")
+            sdone(_doc_response(sess.env, n))
+        elseif op == "find-definition"
+            (n = arg("symbol")) === nothing && return fail("find-definition: \"symbol\" (string) is required")
+            sdone(Dict("symbol" => n, "definitions" => _definition_response(sess.env, n)))
+        elseif op == "macroexpand" || op == "macroexpand-1"
+            (c = arg("code")) === nothing && return fail("$op: \"code\" (string) is required")
+            x = try
+                _macroexpand_response(sess.env, c, op == "macroexpand-1")
+            catch e
+                e isa InterruptException && rethrow()
+                return send(Dict("id" => id, "session" => sess.id, "ex" => error_message(e), "status" => ["done", "error"]))
+            end
+            sdone(Dict("expansion" => x))
         else
             iid = _str(msg, "interrupt-id")
             t = get(sess.running, iid, nothing)

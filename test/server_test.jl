@@ -183,3 +183,61 @@ end
         @test !isfile(pf)
     end
 end
+
+@testset "server: introspection ops" begin
+    srv = Lia.start_server(0)
+    sock = connect(Sockets.localhost, srv.port)
+    file = tempname() * ".lia"
+    write(file, "(defun foo (x)\n  \"doubles\" (* 2 x))\n\n(defmacro my-inc (v) (list '+ v 1))\n(defvar *k* 1 \"a var\")\n")
+    try
+        r = _srv_call(sock, Dict("id" => "1", "op" => "load-file", "path" => file))
+        @test r[end]["status"] == ["done"]
+        r = _srv_call(sock, Dict("id" => "1b", "op" => "load-file", "path" => "/nonexistent.lia"))
+        @test r[end]["status"] == ["done", "error"]
+        write(file, "(+ 1 2)\n  (foo-indefinida)\n")
+        r = _srv_call(sock, Dict("id" => "1c", "op" => "load-file", "path" => file))
+        e = only(m for m in r if haskey(m, "ex"))
+        @test e["line"] == 2 && e["column"] == 3 && r[end]["status"] == ["done", "error"]
+
+        r = _srv_call(sock, Dict("id" => "2", "op" => "eval", "code" => "(defun bar (a b) \"adds\" (+ a b))",
+                                 "file" => "x.lia", "line" => 5, "column" => 3))
+        # complete: user names, Julia functions, LaTeX
+        comp(p) = _srv_call(sock, Dict("id" => "c", "op" => "complete", "prefix" => p))[1]["completions"]
+        @test "sqrt" in [c["candidate"] for c in comp("sqr")]
+        @test "bar" in [c["candidate"] for c in comp("ba")]
+        @test "my-inc" in [c["candidate"] for c in comp("my-")]
+        @test "defun" in [c["candidate"] for c in comp("defu")]
+        a = comp("\\alp")
+        @test a[1]["candidate"] == "\\alpha" && a[1]["symbol"] == "α" && a[1]["type"] == "latex"
+        @test comp("\\alpha")[1]["symbol"] == "α"
+
+        # doc / arglist
+        d = _srv_call(sock, Dict("id" => "d", "op" => "doc", "symbol" => "foo"))[1]
+        @test d["found"] && d["doc"] == "doubles" && d["arglist"] == ["(x)"] && d["kind"] == "function"
+        d = _srv_call(sock, Dict("id" => "d", "op" => "doc", "symbol" => "bar"))[1]
+        @test d["doc"] == "adds" && d["arglist"] == ["(a b)"]
+        d = _srv_call(sock, Dict("id" => "d", "op" => "doc", "symbol" => "sqrt"))[1]
+        @test d["found"] && occursin("sqrt", d["doc"]) && !isempty(d["arglist"])
+        @test !_srv_call(sock, Dict("id" => "d", "op" => "doc", "symbol" => "nao-existe"))[1]["found"]
+
+        # macroexpand
+        r = _srv_call(sock, Dict("id" => "m", "op" => "eval", "code" => "(defmacro twice (x) (list 'progn x x)) (defmacro twice2 (x) (list 'twice x))"))
+        @test _srv_call(sock, Dict("id" => "m1", "op" => "macroexpand-1", "code" => "(twice2 (f))"))[1]["expansion"] == "(twice (f))"
+        @test _srv_call(sock, Dict("id" => "m2", "op" => "macroexpand", "code" => "(twice2 (f))"))[1]["expansion"] == "(progn (f) (f))"
+        @test _srv_call(sock, Dict("id" => "m3", "op" => "macroexpand", "code" => "(+ 1 2)"))[1]["expansion"] == "(+ 1 2)"
+        @test _srv_call(sock, Dict("id" => "m4", "op" => "macroexpand", "code" => "(+ 1"))[1]["status"] == ["done", "error"]
+
+        # find-definition
+        fd(n) = _srv_call(sock, Dict("id" => "f", "op" => "find-definition", "symbol" => n))[1]["definitions"]
+        x = only(fd("bar"))
+        @test x["file"] == "x.lia" && x["line"] == 5 && x["column"] == 3 && x["kind"] == "defun"
+        @test fd("sqrt")[1]["kind"] == "julia-method" && fd("sqrt")[1]["line"] > 0
+        @test isempty(fd("nao-existe"))
+
+        # missing arguments
+        @test _srv_call(sock, Dict("id" => "e", "op" => "complete"))[1]["status"] == ["done", "error"]
+        @test _srv_call(sock, Dict("id" => "e", "op" => "doc"))[1]["status"] == ["done", "error"]
+    finally
+        close(sock); Lia.close_server(srv); rm(file; force=true)
+    end
+end
