@@ -45,6 +45,7 @@ struct BlockEntry
     ret::Any                   # return type to assert on :return exits, or nothing
     used::Base.RefValue{Bool}
     crossed::Bool
+    extents::Int               # dynamic extents (handler-bind...) open when the block began; see EXTENT_TOKENS
 end
 
 struct CEnv
@@ -65,7 +66,7 @@ _bind(env::CEnv, names) = CEnv(env.mod, env.macros, env.globals, union(env.local
 _with_blocks(env::CEnv, blocks) = CEnv(env.mod, env.macros, env.globals, env.locals, env.ftypes, env.opts, blocks, env.specials)
 
 # Function boundary: the blocks outside it stay visible only to report the error.
-_cross(env::CEnv) = _with_blocks(env, [BlockEntry(b.name, b.kind, b.label, b.var, b.ret, b.used, true) for b in env.blocks])
+_cross(env::CEnv) = _with_blocks(env, [BlockEntry(b.name, b.kind, b.label, b.var, b.ret, b.used, true, b.extents) for b in env.blocks])
 
 # ---- utilities ------------------------------------------------------------
 
@@ -932,8 +933,17 @@ end
 # `return` instead, which keeps inference simple. return-from only sees blocks
 # of the same lexical body: a lambda in between is a CompileError.
 
+# Forms that open a dynamic extent (handler-bind, restart-case, handler-case...) hold a runtime
+# token in a local variable and leave it on every exit; while their body compiles its token is
+# here, so a return-from jumping out of them can leave those extents first (a goto cannot leave
+# a try/finally, so the forms use try/catch and the exits are explicit).
+const EXTENT_TOKENS = Symbol[]
+
+_leave_extents(from::Int) =
+    Any[Expr(:call, _R(@__MODULE__, :_leave!), t) for t in reverse(EXTENT_TOKENS[from+1:end])]
+
 function _push_block(env::CEnv, name, kind, ret=nothing)
-    entry = BlockEntry(name, kind, gensym("block"), gensym("block_val"), ret, Ref(false), false)
+    entry = BlockEntry(name, kind, gensym("block"), gensym("block_val"), ret, Ref(false), false, length(EXTENT_TOKENS))
     _with_blocks(env, [env.blocks; entry]), entry
 end
 
@@ -963,11 +973,13 @@ function _return_from(name, val, env::CEnv)
                            "block is outside the enclosing lambda; return-from only works within the same body"))
     b.used[] = true
     v = compile_form(val, env)
+    leaves = _leave_extents(b.extents)
     if b.kind === :return
         b.ret === nothing || (v = Expr(:(::), v, b.ret))
-        return Expr(:return, v)
+        isempty(leaves) && return Expr(:return, v)
+        return Expr(:block, Expr(:(=), b.var, v), leaves..., Expr(:return, b.var))
     end
-    Expr(:block, Expr(:(=), b.var, v), Expr(:symbolicgoto, b.label))
+    Expr(:block, Expr(:(=), b.var, v), leaves..., Expr(:symbolicgoto, b.label))
 end
 
 @special "block" a e begin

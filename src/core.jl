@@ -378,6 +378,17 @@ function format(dest, ctl::AbstractString, args...)
     nothing
 end
 
+# ---- restarts (the condition system is in conditions.jl) -------------------------
+
+"(invoke-restart name-or-restart args...): unwinds to the restart-case that established it."
+invoke_restart(r, args...) = _parent._invoke_restart(r, args...)
+"(compute-restarts [condition]): the active restarts, innermost first."
+compute_restarts(c=nothing) = _parent._compute_restarts(c)
+"(find-restart name [condition]): the innermost active restart with that name, or nil."
+find_restart(name, c=nothing) = _parent._find_restart(name, c)
+"(restart-name restart): its name as a symbol."
+restart_name(r) = Symbol(replace(String(r.name), "_" => "-"))
+
 # ---- names visible in the environments -------------------------------------------
 
 # From LinearAlgebra/Statistics, used as they are in the Lisp.
