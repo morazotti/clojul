@@ -17,6 +17,7 @@ include("core.jl")
 include("loader.jl")
 include("aot.jl")
 include("repl.jl")
+include("pkgs.jl")
 
 "Imports the core (Prelude) into `mod`: the CL functions with snake_case names."
 function import_core!(mod::Module)

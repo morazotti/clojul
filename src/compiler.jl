@@ -972,6 +972,44 @@ end
     Expr(:call, _R(@__MODULE__, :_import_julia), e.mod, path, QuoteNode(a[1]), QuoteNode(alias))
 end
 
+# ---- packages: (lia--add Plots :version "1") (lia--rm ...) (lia--status) ... ----
+#
+# Names are symbols or strings; :url/:rev/:version/:path (lia--add only) are
+# keywords followed by a value. Each form calls a function of src/pkgs.jl.
+
+function _pkg_form(form, fn, a, e; opts=())
+    names = Any[]
+    kws = Expr[]
+    j = 1
+    while j <= length(a)
+        x = a[j]
+        if x isa QuoteNode
+            x.value in opts || throw(CompileError("$form: unknown option :$(x.value)"))
+            j < length(a) || throw(CompileError("$form: option :$(x.value) needs a value"))
+            push!(kws, Expr(:kw, x.value, compile_form(a[j+1], e)))
+            j += 2
+        elseif x isa Symbol || x isa AbstractString
+            push!(names, String(x))
+            j += 1
+        else
+            throw(CompileError("$form: package name expected, got $(print_str(x))"))
+        end
+    end
+    call = Expr(:call, _R(@__MODULE__, fn))
+    isempty(kws) || push!(call.args, Expr(:parameters, kws...))
+    append!(call.args, names)
+    call
+end
+
+@special "lia--add" a e _pkg_form("lia--add", :pkg_add, a, e; opts=(:url, :rev, :version, :path))
+@special "lia--rm" a e _pkg_form("lia--rm", :pkg_rm, a, e)
+@special "lia--update" a e _pkg_form("lia--update", :pkg_update, a, e)
+for (nm, fn) in (("lia--status", :pkg_status), ("lia--instantiate", :pkg_instantiate),
+                 ("lia--resolve", :pkg_resolve), ("lia--env", :pkg_env))
+    SPECIAL[Symbol(nm)] = (a, e) -> (isempty(a) || throw(CompileError("$nm: takes no arguments"));
+                                     Expr(:call, _R(@__MODULE__, fn)))
+end
+
 # ---- block / return-from ------------------------------------------------
 #
 # (block name ...) is `local r; r = body; @label L; r`; a return-from stores
