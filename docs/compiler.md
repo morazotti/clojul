@@ -223,6 +223,14 @@ dispatch is Julia's multiple dispatch, so several parameters can be specialized:
   (color 1)      ; "one"
   (color 1.0)    ; "unknown"
   ```
+- A qualified name extends a function of another module: `(defmethod Base:+
+  ((a ponto) (b ponto)) ...)` defines `Base.:+(a::Ponto, b::Ponto)`, so
+  `(+ p1 p2)` dispatches on `Ponto` and `(+ 1 2)` is untouched; `Mod:f` and
+  dotted paths (`Base.Math:sin`) work the same, and `eql` methods too. The
+  function must already exist in that module. `(defgeneric Base:+ (a b))`
+  is accepted and does nothing (there is nothing to declare). A qualified
+  generic keeps the usual call rules: a trailing `:k v` is still read as a
+  Julia keyword argument.
 - Not supported: the `:before`/`:after`/`:around` qualifiers raise
   `CompileError`. `call-next-method` is not implemented:
   it compiles, then fails with `UndefVarError` when called. `defclass` does

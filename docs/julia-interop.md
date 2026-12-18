@@ -21,6 +21,10 @@ Base.Math:pi             ;=> π
 `a.b` reads a field: after `(defstruct pt x y)` and `(setq p (make-pt :x 1 :y 2))`,
 `p.x` is `1`. Julia macros keep their `@`: `(@time (+ 1 2))`.
 
+`defmethod` accepts a qualified name to extend a Julia function with your own types:
+`(defmethod Base:+ ((a ponto) (b ponto)) ...)` makes `(+ p1 p2)` dispatch on `Ponto`
+(see [defgeneric and defmethod](compiler.md#defgeneric-and-defmethod)).
+
 A name that does not exist raises `UndefinedSymbolError`, naming the symbol and the
 module (`nope (em LinearAlgebra)`).
 
