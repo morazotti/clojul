@@ -336,8 +336,8 @@ macro special(name, args, env, body)
     :(SPECIAL[Symbol($name)] = ($(esc(args)), $(esc(env))) -> $(esc(body)))
 end
 
-# Runtime of with-open-file; Base.open(f, ...) closes the stream even if `f` throws.
-function _with_open_file(f, path, opts::Pair...)
+# Runtime of with-open-file: the opened stream, or nothing when the options say not to open it.
+function _open_file(path, opts::Pair...)
     o = Dict{Symbol,Any}(Symbol(replace(String(k), '-' => '_')) => v for (k, v) in opts)
     for k in keys(o)
         k in (:direction, :if_exists, :if_does_not_exist) ||
@@ -349,12 +349,12 @@ function _with_open_file(f, path, opts::Pair...)
     path = string(path)
     exists = ispath(path)
     if !exists
-        ifne === :error && dir === :input && return open(f, path, "r")  # Julia's own error, with the path
+        ifne === :error && dir === :input && return open(path, "r")  # Julia's own error, with the path
         ifne === :error && throw(SystemError("opening file \"$path\"", 2))
         ifne === nothing && return nothing
     end
     if dir === :input
-        return open(f, path, "r")
+        return open(path, "r")
     elseif dir === :output || dir === :append
         if exists
             ifex === :error && throw(ArgumentError("with-open-file: file already exists: $path"))
@@ -363,10 +363,12 @@ function _with_open_file(f, path, opts::Pair...)
                 throw(ArgumentError("with-open-file: invalid :if-exists $ifex"))
         end
         mode = dir === :append || ifex === :append ? "a" : "w"
-        return open(f, path, mode)
+        return open(path, mode)
     end
     throw(ArgumentError("with-open-file: :direction must be :input, :output or :append, got $dir"))
 end
+
+_close_file(io) = close(io)
 
 function _arity(name, args, lo, hi=lo)
     lo <= length(args) <= hi ||
@@ -1161,8 +1163,18 @@ end
     all(j -> opts[j] isa QuoteNode, 1:2:length(opts)) ||
         throw(CompileError("with-open-file: options must be keywords"))
     pairs = [Expr(:call, :(=>), opts[j], compile_form(opts[j+1], e)) for j in 1:2:length(opts)]
-    body = Expr(:function, Expr(:tuple, v), _body_or_nil(a[2:end], _bind(e, [v])))
-    Expr(:call, _R(@__MODULE__, :_with_open_file), body, compile_form(spec.args[2], e), pairs...)
+    # Inline, not a closure, so a return-from can leave it: the stream is closed on normal exit, in a
+    # catch that rethrows and, through EXTENT_TOKENS, before a return-from jumping out of the body.
+    io, r, ex = _gensym("io"), _gensym("v"), _gensym("ex")
+    close_io = Expr(:call, _R(@__MODULE__, :_close_file), io)
+    push!(EXTENT_TOKENS, close_io)
+    body = try _body_or_nil(a[2:end], _bind(e, [v])) finally pop!(EXTENT_TOKENS) end
+    Expr(:let, Expr(:block, Expr(:(=), io, Expr(:call, _R(@__MODULE__, :_open_file), compile_form(spec.args[2], e), pairs...))),
+         Expr(:if, Expr(:call, :(===), io, nothing), nothing,
+              Expr(:let, Expr(:block, Expr(:(=), v, io)),
+                   Expr(:block, Expr(:local, r),
+                        Expr(:try, Expr(:(=), r, body), ex, Expr(:block, deepcopy(close_io), Expr(:call, :rethrow))),
+                        close_io, r))))
 end
 
 

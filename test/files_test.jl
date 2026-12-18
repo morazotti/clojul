@@ -51,5 +51,19 @@ using Lia
             @test_throws ErrorException ev(q("(with-open-file (s PATH :direction :output) (setq *h* s) (error \"boom\"))"), env)
             @test !isopen(ev("*h*", env))
         end
+        @testset "return-from leaves with-open-file" begin
+            env = new_env()
+            ev(q("(write-file PATH \"l1\\nl2\\n\")"), env)
+            ev(q("(defvar *h* nil)"), env)
+            ev(q("(defun fl () (with-open-file (s PATH) (setq *h* s) (return-from fl (read-line s))) 'no)"), env)
+            @test ev("(fl)", env) == "l1"
+            @test !isopen(ev("*h*", env))
+            ev(q("(defun fl2 () (block b (with-open-file (s PATH) (setq *h* s) (return-from b (read-line s))) 'no))"), env)
+            @test ev("(fl2)", env) == "l1"
+            @test !isopen(ev("*h*", env))
+            ev(q("(defun fl3 () (block b (with-open-file (s PATH) (return-from b (read-line s)))))"), env)
+            @test ev("(fl3)", env) == "l1"
+            @test ev(q("(dolist (x '(1 2)) (with-open-file (s PATH) (return x)))"), env) == 1
+        end
     end
 end
