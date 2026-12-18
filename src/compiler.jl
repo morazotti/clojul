@@ -327,6 +327,11 @@ function _lambda(ll, body, env)
     params, names = _lambda_list(ll, env, decls)
     Expr(:function, Expr(:tuple, params...), _body_or_nil(body, _bind(_cross(env), names)))
 end
+# Safepoint at the top of each generated loop iteration: Julia delivers SIGINT (Ctrl-C /
+# the server's `interrupt`) only at safepoints, and an allocation-free loop has none.
+const LOOP_SAFEPOINTS = Ref(true)
+_loop_body(body) = LOOP_SAFEPOINTS[] ? Expr(:block, Expr(:call, GlobalRef(Base.GC, :safepoint)), body) : body
+
 _body_or_nil(forms, env) = isempty(forms) ? Expr(:block, nothing) : _body(forms, env)
 
 # ---- special forms -------------------------------------------------------
@@ -1105,7 +1110,7 @@ end
     n = compile_form(spec.args[2], e)
     _nil_block(e) do be
         Expr(:for, Expr(:(=), v, Expr(:call, :(:), 0, Expr(:call, :-, n, 1))),
-             _body_or_nil(a[2:end], _bind(be, [v])))
+             _loop_body(_body_or_nil(a[2:end], _bind(be, [v]))))
     end
 end
 @special "dolist" a e begin
@@ -1116,7 +1121,7 @@ end
     v = kebab_to_snake(spec.args[1])
     seq = compile_form(spec.args[2], e)
     _nil_block(e) do be
-        Expr(:for, Expr(:(=), v, Expr(:call, _R(@__MODULE__, :_seq), seq)), _body_or_nil(a[2:end], _bind(be, [v])))
+        Expr(:for, Expr(:(=), v, Expr(:call, _R(@__MODULE__, :_seq), seq)), _loop_body(_body_or_nil(a[2:end], _bind(be, [v]))))
     end
 end
 
@@ -1245,7 +1250,7 @@ end
 @special "while" a e begin
     _arity("while", a, 1, typemax(Int))
     _nil_block(e) do be
-        Expr(:block, Expr(:while, _test(compile_form(a[1], be)), _body_or_nil(a[2:end], be)), nothing)
+        Expr(:block, Expr(:while, _test(compile_form(a[1], be)), _loop_body(_body_or_nil(a[2:end], be))), nothing)
     end
 end
 
@@ -1287,7 +1292,7 @@ function _do(name, a, e)
     end
     end_test, results = a[2].args[1], a[2].args[2:end]
     loop = Expr(:while, Expr(:call, :!, _test(compile_form(end_test, env))),
-                Expr(:block, _body_or_nil(a[3:end], env), steps...))
+                _loop_body(Expr(:block, _body_or_nil(a[3:end], env), steps...)))
     Expr(:let, Expr(:block, assigns...), Expr(:block, loop, _body_or_nil(results, env)))
 end
 @special "do" a e _do("do", a, e)

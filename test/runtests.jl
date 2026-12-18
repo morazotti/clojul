@@ -61,6 +61,7 @@ using Lia
     include("aot_edge_test.jl")
     include("startup_test.jl")
     include("include_lisp_test.jl")
+    include("interrupt_test.jl")
     include("include_lisp_edge_test.jl")
     include("repl_test.jl")
     include("repl_tty_test.jl")
