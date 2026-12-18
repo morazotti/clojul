@@ -66,6 +66,7 @@ using Lia
     include("include_lisp_edge_test.jl")
     include("repl_test.jl")
     include("repl_tty_test.jl")
+    include("new_test.jl")
     include("server_test.jl")
     include("user_env_test.jl")
     include("pkgs_test.jl")

@@ -20,7 +20,8 @@ never changed.
 There is no error when none of the first three exists: Lia uses the global
 environment, and its packages are shared with plain Julia. To keep a project's
 packages apart, make a folder with a `Project.toml` and run `lia` from it, or
-pass `--env=DIR`.
+pass `--env=DIR`. `lia new NAME` makes such a folder for you (see
+[repl.md](repl.md)): `lia new foo && cd foo && lia src/main.lia`.
 
 ```
 cd analysis && lia -e '(lia--env)'          # prints /path/to/analysis, if it has a Project.toml

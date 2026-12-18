@@ -9,6 +9,7 @@ bin/lia file.lia [args...]    # runs the file (.lisp works the same)
 bin/lia -e '(+ 1 2)'       # evaluates the forms and prints each result
 bin/lia -i file.lia      # runs the file and enters the REPL
 bin/lia compile file.lia [-o out.jl]   # compiles to .jl modules (see aot.md)
+bin/lia new NAME                       # project skeleton: NAME/{Project.toml,src/main.lia,README.md,.gitignore}
 bin/lia --server [PORT] [--port-file FILE]  # nREPL-like server for editors (docs/server.md)
 bin/lia --env=DIR ...      # user package environment (first argument; see packages.md)
 bin/lia --read-eval ...    # enables #. everywhere; --no-read-eval disables it everywhere
@@ -162,3 +163,12 @@ the REPL that opens next.
 
 - Compile and runtime errors have no column, only the form's starting line.
 - REPL errors go to stdout.
+
+## `lia new NAME`
+
+Creates the directory `NAME/` (like `lein new`) with a `Project.toml` (fresh UUID),
+`src/main.lia` (a `main` function that prints a greeting), `README.md` and `.gitignore`.
+Then `cd NAME && lia src/main.lia`. The name must match `[A-Za-z][A-Za-z0-9_-]*`
+(exit code 2 otherwise). It refuses an existing directory that is not empty (exit code
+1); an empty one is accepted. Being in the folder with `Project.toml`, `lia` uses it as
+the user environment (see packages.md).
