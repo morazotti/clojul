@@ -280,6 +280,9 @@ usage: lia [--env=DIR] [options] [file.lia [args...]]
   -i file.lia        runs the file and enters the REPL
   compile file.lia [-o out.jl]
                      generates .jl modules (one per .lia/.lisp; (load ...) becomes include)
+  --server [PORT] [--port-file FILE]
+                     nREPL-like server on 127.0.0.1 (random port by default; the port
+                     goes to stdout and to FILE, default .lia-port); see docs/server.md
   --env=DIR          user package environment (else JULIA_PROJECT, else Project.toml
                      in the current directory, else Julia's global @v#.#)
   -h, --help         this help
@@ -294,6 +297,7 @@ function main(args::AbstractVector{<:AbstractString}=ARGS)
     end
     isempty(args) && (_interactive_repl(); return 0)
     a = args[1]
+    a == "--server" && return server_main(args[2:end])
     a == "compile" && return compile_main(args[2:end])
     env = user_env()
     if a in ("-h", "--help")

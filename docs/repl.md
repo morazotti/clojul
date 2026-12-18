@@ -9,6 +9,7 @@ bin/lia file.lia [args...]    # runs the file (.lisp works the same)
 bin/lia -e '(+ 1 2)'       # evaluates the forms and prints each result
 bin/lia -i file.lia      # runs the file and enters the REPL
 bin/lia compile file.lia [-o out.jl]   # compiles to .jl modules (see aot.md)
+bin/lia --server [PORT] [--port-file FILE]  # nREPL-like server for editors (docs/server.md)
 bin/lia --env=DIR ...      # user package environment (first argument; see packages.md)
 bin/lia --read-eval ...    # enables #. everywhere; --no-read-eval disables it everywhere
 bin/lia -h                 # help

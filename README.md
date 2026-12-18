@@ -58,6 +58,7 @@ bin/lia -e '(+ 1 2)'    # evaluates an expression
 bin/lia -i file.lia       # runs it and enters the REPL
 bin/lia --env=DIR ...   # user package environment (see below)
 bin/lia --read-eval file.lisp   # allows #. in files (off by default; see docs/reader.md)
+bin/lia --server [PORT] # nREPL-like server for editors (see docs/server.md)
 ```
 
 Exit with `:quit`, `(exit)` or Ctrl-D. In a terminal the REPL already has line
