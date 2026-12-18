@@ -37,10 +37,7 @@ L(args...) = Expr(:list, args...)
         @test rs("#b101") === 5
         @test rs("#o17") === 15
         @test_throws ReaderError rs("#xZZ")
-        @test rs("#c(1 2)") === Complex(1, 2)
-        @test rs("#c(1.5 -2)") === Complex(1.5, -2.0)
-        @test_throws ReaderError rs("#c(1)")
-        @test_throws ReaderError rs("#c(a b)")
+        @test_throws ReaderError rs("#c(1 2)")   # removed: (complex 1 2)
     end
 
     @testset ": e ::" begin
@@ -61,9 +58,11 @@ L(args...) = Expr(:list, args...)
     @testset "lists, vectors, dictionaries" begin
         @test rs("()") == L()
         @test rs("(+ 1 (* 2 3))") == L(:+, 1, L(:*, 2, 3))
-        v = rs("#(1 x 3)")
+        v = rs("[1 x 3]")
         @test v isa Vector{Any} && v == Any[1, :x, 3]
-        @test rs("#()") == Any[]
+        @test rs("[]") == Any[]
+        @test rs("[1 [2 (f x)]]") == Any[1, Any[2, L(:f, :x)]]
+        @test_throws ReaderError rs("#(1 2)")   # removed: [1 2]
         d = rs("{:a 1 :b (f x)}")
         @test d isa Dict{Any,Any}
         @test d == Dict{Any,Any}(QuoteNode(:a) => 1, QuoteNode(:b) => L(:f, :x))
@@ -71,7 +70,9 @@ L(args...) = Expr(:list, args...)
         @test_throws ReaderError rs("{:a}")
         @test_throws ReaderError rs("(1 2")
         @test_throws ReaderError rs(")")
-        @test_throws ReaderError rs("[1 2]")
+        @test_throws ReaderError rs("[1 2")
+        @test_throws ReaderError rs("[1 2)")
+        @test_throws ReaderError rs("]")
     end
 
     @testset "quote e quasiquote" begin
@@ -96,18 +97,9 @@ L(args...) = Expr(:list, args...)
         @test_throws ReaderError rs("#\\Foo")
     end
 
-    @testset "arrays #nA" begin
-        @test rs("#1A(1 2 3)") == Any[1, 2, 3]
-        m = rs("#2A((1 2) (3 4))")
-        @test m isa Matrix{Any} && m == Any[1 2; 3 4]
-        @test size(rs("#2A((1 2 3) (4 5 6))")) == (2, 3)
-        @test size(rs("#3A(((1 2) (3 4)) ((5 6) (7 8)))")) == (2, 2, 2)
-        @test rs("#3A(((1 2) (3 4)) ((5 6) (7 8)))")[2, 1, 2] == 6
-        @test rs("#2A((x (f y)) (3 4))")[1, 2] == L(:f, :y)
-        @test size(rs("#2A()")) == (0, 0)
-        @test_throws ReaderError rs("#2A((1 2) (3))")
-        @test_throws ReaderError rs("#2A(1 2)")
-        @test_throws ReaderError rs("#0A(1)")
+    @testset "removed #nA" begin
+        @test_throws ReaderError rs("#1A(1 2 3)")
+        @test_throws ReaderError rs("#2A((1 2) (3 4))")
         @test_throws ReaderError rs("#2(1 2)")
     end
 
@@ -139,8 +131,8 @@ L(args...) = Expr(:list, args...)
     end
 
     @testset "print_str and kebab" begin
-        for s in ("(+ 1 (* 2 3))", "#(1 2 3)", "'x", "`(a ,b ,@c)", "Plot:plot", "(:: x T)",
-                  ":alpha", "\"a\\nb\"", "#\\a", "#\\Space", "#2A((1 2) (3 4))", "nil", "1.5", "#(1 #(2))")
+        for s in ("(+ 1 (* 2 3))", "[1 2 3]", "'x", "`(a ,b ,@c)", "Plot:plot", "(:: x T)",
+                  ":alpha", "\"a\\nb\"", "#\\a", "#\\Space", "nil", "1.5", "[1 [2]]")
             @test print_str(rs(s)) == s
         end
         @test print_str(rs("{:a 1}")) == "{:a 1}"

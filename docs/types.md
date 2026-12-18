@@ -37,7 +37,7 @@ warning and becomes `Any`.
       (setf s (+ s (* (aref x (1+ i)) (aref y (1+ i))))))
     s))
 
-(dot #(1.0 2.0 3.0) #(4.0 5.0 6.0))   ;=> 32.0
+(dot [1.0 2.0 3.0] [4.0 5.0 6.0])   ;=> 32.0
 (the fixnum (+ 1 2))                  ;=> 3
 ```
 
@@ -130,7 +130,7 @@ In Julia, speed comes from inference, not from annotations on their own: a
 function is fast when the compiler can tell the concrete type of every value.
 Declarations help by fixing the types of locals, returns and fields.
 
-- Use typed vectors (`#(1.0 2.0)` is a `Vector{Float64}`). With a concrete
+- Use typed vectors (`[1.0 2.0]` is a `Vector{Float64}`). With a concrete
   element type the core functions (`mapcar`, `reduce`, `sort`, `mean`, `aref`,
   `subseq`...) infer concrete results; on a `Vector{Any}` there is nothing to
   infer. The benchmark in `bench/prelude_bench.jl` shows 2× to ~270× on

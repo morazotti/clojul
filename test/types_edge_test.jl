@@ -40,8 +40,8 @@ using Lia
         @test_throws CompileError cmp("(progn (declare (fixnum x)) 1)")
         @test ev("(let ((x 1)) (declare (type fixnum x)) (+ x 1))") == 2
         @test_throws Exception ev("(let ((x 1.5)) (declare (type fixnum x)) x)")
-        @test ev("(defun hv (v) (declare (type (vector double-float) v)) (length v)) (hv #(1.0 2.0))") == 2
-        @test_throws MethodError ev("(defun hw (v) (declare (type (vector double-float) v)) (length v)) (hw #(1 2))")
+        @test ev("(defun hv (v) (declare (type (vector double-float) v)) (length v)) (hv [1.0 2.0])") == 2
+        @test_throws MethodError ev("(defun hw (v) (declare (type (vector double-float) v)) (length v)) (hw [1 2])")
         @test ev("(let ((x 1) (y 2.0)) (declare (fixnum x) (type double-float y)) (+ x y))") == 3.0
     end
 end

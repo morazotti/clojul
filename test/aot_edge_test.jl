@@ -72,7 +72,7 @@ end
     @testset "printed values: literals, strings, Matrix, Dict, gensym" begin
         mktempdir() do d
             _wr(d, "main.lisp", """
-                (print #(1 2 3)) (print #2A((1 2) (3 4))) (print {:a 1}) (print #c(1 2))
+                (print [1 2 3]) (print (matrix [[1 2] [3 4]])) (print {:a 1}) (print (complex 1 2))
                 (print "a\$b \\\\ \\n \\"q\\" é α") (print #\\newline) (print 1.5e300) (print (/ 1 3))
                 (defmacro quadrado (x) (let ((g (gensym))) `(let ((,g ,x)) (* ,g ,g))))
                 (print (quadrado 7))

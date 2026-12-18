@@ -337,8 +337,33 @@ _body_or_nil(forms, env) = isempty(forms) ? Expr(:block, nothing) : _body(forms,
 # ---- special forms -------------------------------------------------------
 
 const SPECIAL = Dict{Symbol,Function}()
+# Square brackets: `[x y]` is a Vector for the reader; in the parameter/binding position of
+# these forms (name => argument position) it stands for the list `(x y)`. In let/let* a vector
+# of non-lists is flat, `[x 1 y 2]` = `((x 1) (y 2))`.
+const BRACKET_POS = Dict("lambda" => 1, "defun" => 2, "defmacro" => 2, "defgeneric" => 2,
+                         "defmethod" => 2, "dotimes" => 1, "dolist" => 1,
+                         "multiple-value-bind" => 1, "let" => 1, "let*" => 1,
+                         "do" => 1, "do*" => 1)
+
+function _bracket_list(x::AbstractVector, flat::Bool, who)
+    if flat && !all(_islist, x)
+        iseven(length(x)) || throw(CompileError("($who ...): [name value ...] needs an even number of forms"))
+        return Expr(:list, (Expr(:list, x[i], x[i+1]) for i in 1:2:length(x))...)
+    end
+    Expr(:list, x...)
+end
+
+function _norm_brackets(name, a)
+    pos = BRACKET_POS[name]
+    (pos <= length(a) && a[pos] isa AbstractVector) || return a
+    a = copy(a)
+    a[pos] = _bracket_list(a[pos], name in ("let", "let*"), name)
+    a
+end
+
 macro special(name, args, env, body)
-    :(SPECIAL[Symbol($name)] = ($(esc(args)), $(esc(env))) -> $(esc(body)))
+    norm = haskey(BRACKET_POS, name) ? :($(esc(args)) = _norm_brackets($name, $(esc(args)))) : nothing
+    :(SPECIAL[Symbol($name)] = ($(esc(args)), $(esc(env))) -> ($norm; $(esc(body))))
 end
 
 # Runtime of with-open-file: the opened stream, or nothing when the options say not to open it.

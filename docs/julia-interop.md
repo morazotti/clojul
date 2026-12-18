@@ -15,7 +15,7 @@ values are used the same way as functions:
 Base.Math:pi             ;=> π
 (Base:+ 1 2)             ;=> 3
 (parse Float64 "1.5")    ;=> 1.5     Float64 is a value
-(map Base:abs #(-1 2))   ;=> [1, 2]  a function as a value
+(map Base:abs [-1 2])   ;=> [1, 2]  a function as a value
 ```
 
 `a.b` reads a field: after `(defstruct pt x y)` and `(setq p (make-pt :x 1 :y 2))`,
@@ -36,15 +36,15 @@ project:
 
 ```lisp
 (import-julia LinearAlgebra :as la)
-(la:norm #(3.0 4.0))                   ;=> 5.0
-(la:dot #(1.0 2.0) #(3.0 4.0))         ;=> 11.0
+(la:norm [3.0 4.0])                   ;=> 5.0
+(la:dot [1.0 2.0] [3.0 4.0])         ;=> 11.0
 
 (import-julia Statistics)              ; no alias: use the module name
-(Statistics:mean #(1.0 2.0 3.0))       ;=> 2.0
+(Statistics:mean [1.0 2.0 3.0])       ;=> 2.0
 
 (using LinearAlgebra)                  ; brings the exported names in
 (using LinearAlgebra (normalize))      ; only the listed names
-(normalize #(3.0 4.0))
+(normalize [3.0 4.0])
 ```
 
 A missing module raises `ModuleLoadError` with its name. Module names are literal
@@ -56,7 +56,7 @@ A call that ends in `:k value` pairs passes them as Julia keyword arguments:
 `(f a b :k v)` is `f(a, b; k=v)`.
 
 ```lisp
-(sort #(3 1 2) :rev t)                 ;=> [3, 2, 1]
+(sort [3 1 2] :rev t)                 ;=> [3, 2, 1]
 ```
 
 The keyword section starts at the **first literal keyword** among the arguments, so
@@ -91,12 +91,12 @@ APIs. Nothing is converted implicitly; convert where you need to:
 |---|---|
 | `nil` | `nothing` (`(isnothing nil)` is `true`) |
 | `:a` | `Symbol` `:a` (`'a` is the same symbol) |
-| `#(1 2 3)` | `Vector` |
+| `[1 2 3]` | `Vector` |
 | `{:a 1}` | `Dict` |
 
 ```lisp
-(la:norm (narrow (widen #(3.0 4.0))))       ;=> 5.0
-(coerce #(1 2) '(vector double-float))      ;=> [1.0, 2.0]
+(la:norm (narrow (widen [3.0 4.0])))       ;=> 5.0
+(coerce [1 2] '(vector double-float))      ;=> [1.0, 2.0]
 ```
 
 `narrow` types a `Vector{Any}` or `Dict{Any,Any}` with the smallest common type,
