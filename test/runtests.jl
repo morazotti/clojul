@@ -24,6 +24,8 @@ using Lia
     include("modules_user_test.jl")
     include("declaim_test.jl")
     include("declaim_edge_test.jl")
+    include("special_test.jl")
+    include("special_integration_test.jl")
     include("decl_inference_test.jl")
     include("block_test.jl")
     include("loop_test.jl")
