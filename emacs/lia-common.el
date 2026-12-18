@@ -37,12 +37,14 @@ The token is as in `latex_completions' of src/repl.jl."
     (when (re-search-backward "\\\\[^][ \t\n(){}\"'`,;\\]*\\=" limit t)
       (match-beginning 0))))
 
-(defun lia-latexsub (&optional limit)
+(defun lia-latexsub (&optional limit complete-name)
   "Replaces the \\name before point by its symbol.
 An exact name (\\alpha) or a prefix with one completion is replaced; a prefix
 with several completions offers them (`completion-in-region').  Without the
 julia-mode table, calls `lia-latexsub-fallback-function'.  Returns non-nil if
-there was a \\ token and something was done."
+there was a \\ token and something was done.
+With COMPLETE-NAME, a prefix with one completion only completes the name
+(\\varepsilo -> \\varepsilon; another call gives ε), as the terminal REPL does."
   (interactive)
   (let ((table (lia-latex-table))
         (beg (lia-latex-start limit)))
@@ -57,7 +59,9 @@ there was a \\ token and something was done."
         (cond (sym (delete-region beg (point)) (insert sym) t)
               ((null cands) nil)
               ((null (cdr cands))
-               (delete-region beg (point)) (insert (gethash (car cands) table)) t)
+               (delete-region beg (point))
+               (insert (if complete-name (car cands) (gethash (car cands) table)))
+               t)
               (t (let ((completion-extra-properties
                         (list :annotation-function
                               (lambda (s) (concat " " (gethash s table))))))

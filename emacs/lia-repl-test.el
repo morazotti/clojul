@@ -154,6 +154,8 @@
    ;; a prefix with one completion
    (insert " \\varepsilo")
    (lia-repl-tab)
+   (should (equal (lia-repl--input) "(+ α \\varepsilon"))
+   (lia-repl-tab)
    (should (equal (lia-repl--input) "(+ α ε"))
    ;; the same token rule as src/repl.jl: it stops at ( and spaces
    (insert " (\\beta")
