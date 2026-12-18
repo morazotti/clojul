@@ -48,7 +48,7 @@
     (should (equal (buffer-string) "(progn\n  1)"))))
 
 (ert-deftest lia-mode/keys ()
-  (dolist (k '(("C-c C-z" . lia-repl) ("C-x C-e" . lia-eval-last-sexp)
+  (dolist (k '(("C-c C-z" . lia-switch-to-repl) ("C-x C-e" . lia-eval-last-sexp)
                ("C-M-x" . lia-eval-defun) ("C-c C-r" . lia-eval-region)
                ("C-c C-b" . lia-eval-buffer) ("C-c C-l" . lia-load-file)
                ("C-c C-j" . lia-compile-to-julia)))
@@ -97,20 +97,39 @@
       (call-interactively #'lia-latexsub-or-indent)
       (should called))))
 
-(ert-deftest lia-mode/repl-mode-settings ()
-  (with-temp-buffer
-    (lia-repl-mode)
-    (should (equal comint-prompt-regexp "^lia> "))
-    (should (equal comint-input-ring-file-name lia-repl-history-file))
-    (should (eq (lookup-key lia-repl-mode-map (kbd "TAB")) 'lia-latexsub-or-indent))
-    (should (equal inferior-lisp-buffer lia-repl-buffer-name))))
-
-(ert-deftest lia-mode/prompt-regexp-matches ()
-  (should (string-match-p lia-repl-prompt-regexp "lia> "))
-  (should-not (string-match-p lia-repl-prompt-regexp " lia> ")))
-
 (ert-deftest lia-mode/comments-and-strings-fontlock ()
   (lia-test--with "; (defn x)\n\"(defn y)\""
     (font-lock-ensure)
     (should (eq (get-text-property 3 'face) 'font-lock-comment-face))
     (should (eq (get-text-property 14 'face) 'font-lock-string-face))))
+
+(ert-deftest lia-mode/shared-symbols-defined-once ()
+  (dolist (sym '(lia-program lia-latexsub lia-latex-capf lia-latexsub-fallback-function))
+    (should (string-match-p "lia-common" (symbol-file sym))))
+  (should (string-match-p "lia-repl" (symbol-file 'lia-repl-history-file)))
+  (should-not (fboundp 'lia-repl))
+  (should-not (boundp 'lia-repl-prompt-regexp)))
+
+(ert-deftest lia-mode/tab-in-repl-buffer ()
+  (skip-unless (lia-latex-table))
+  (let ((lia-repl-history-file nil))
+    (with-temp-buffer
+      (lia-repl-mode)
+      (lia-repl--show-prompt)
+      (goto-char (point-max))
+      (insert "\\alpha")
+      (lia-repl-tab)
+      (should (equal (lia-repl--input) "α")))))
+
+(ert-deftest lia-mode/eval-sends-through-client ()
+  (let (sent (lia-client-current (lia-client--make-conn)))
+    (cl-letf (((symbol-function 'lia-client-live-p) (lambda (_) t))
+              ((symbol-function 'lia-client-eval)
+               (lambda (_c code _cb &rest args) (push (cons code args) sent))))
+      (lia-test--with "(def x 1)\n(+ x 2)"
+        (goto-char (point-max))
+        (lia-eval-last-sexp)
+        (should (equal (caar sent) "(+ x 2)"))
+        (goto-char 3)
+        (lia-eval-defun)
+        (should (equal (caar sent) "(def x 1)"))))))
