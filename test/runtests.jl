@@ -40,6 +40,7 @@ using Lia
     include("defmethod_test.jl")
     include("defmethod_eql_edge_test.jl")
     include("defmethod_struct_test.jl")
+    include("defmethod_qualified_test.jl")
     include("conditions_test.jl")
     include("conditions_edge_test.jl")
     include("restarts_test.jl")
@@ -66,4 +67,5 @@ using Lia
     include("user_env_test.jl")
     include("pkgs_test.jl")
     include("install_test.jl")
+    include("v2_integration_test.jl")
 end

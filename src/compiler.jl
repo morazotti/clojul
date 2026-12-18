@@ -596,12 +596,18 @@ end
 
 _is_eql_spec(p) = _islist(p) && length(p.args) == 2 && _islist(p.args[2]) && _head(p.args[2]) === :eql
 
+# `Mod:f` / `Base:+` as read: Mod.f (the module path may itself be dotted)
+_qualified_name(x) = x isa Expr && x.head === :. && length(x.args) == 2 && x.args[2] isa QuoteNode
+
 # (defgeneric area (shape) [docstring]): declares the generic function; optional
 @special "defgeneric" a e begin
     _arity("defgeneric", a, 2, typemax(Int))
     name = a[1]
-    name isa Symbol || throw(CompileError("defgeneric: invalid name $(print_str(name))"))
+    _qualified_name(name) || name isa Symbol ||
+        throw(CompileError("defgeneric: invalid name $(print_str(name))"))
     _islist(a[2]) || throw(CompileError("defgeneric: parameter list expected"))
+    # `Mod:f` names a function that already exists in another module: nothing to declare
+    name isa Symbol || return QuoteNode(Symbol(print_str(name)))
     push!(e.globals, kebab_to_snake(name))
     push!(_GENERICS, (e.mod, kebab_to_snake(name)))
     Expr(:block, Expr(:function, kebab_to_snake(name)), QuoteNode(name))
@@ -611,7 +617,8 @@ end
 @special "defmethod" a e begin
     _arity("defmethod", a, 2, typemax(Int))
     name = a[1]
-    name isa Symbol || throw(CompileError("defmethod: invalid name $(print_str(name))"))
+    qual = _qualified_name(name)   # (defmethod Base:+ ((a pt) (b pt)) ...) extends Base.:+
+    qual || name isa Symbol || throw(CompileError("defmethod: invalid name $(print_str(name))"))
     a[2] isa Symbol && startswith(String(a[2]), ":") &&
         throw(CompileError("defmethod: qualifiers (:before/:after/:around) not supported"))
     ll = a[2]
@@ -641,9 +648,14 @@ end
     decls, body = parse_declarations(_strip_doc(a[3:end]))
     decls = merge(decls, spec)   # the specializer wins over declare
     params, names = _lambda_list(Expr(:list, plain...), e, decls)
-    push!(e.globals, kebab_to_snake(name))
-    fname = kebab_to_snake(name)
-    push!(_GENERICS, (e.mod, fname))
+    if qual
+        fname = compile_form(name, e)
+        name = Symbol(print_str(name))
+    else
+        push!(e.globals, kebab_to_snake(name))
+        fname = kebab_to_snake(name)
+        push!(_GENERICS, (e.mod, fname))
+    end
     menv() = _push_block(_bind(_cross(e), names), name, :return, nothing)[1]
     isempty(eqls) &&
         return Expr(:function, Expr(:call, fname, params...), _body_or_nil(body, menv()))
@@ -662,7 +674,7 @@ end
     sigkey = Expr(:tuple, (haskey(pos, i) ? typeof(pos[i]) : ptype(params[i]) for i in eachindex(params))...)
     f = gensym("f")
     Expr(:block,
-        Expr(:function, fname),
+        (qual ? () : (Expr(:function, fname),))...,
         Expr(:call, _R(@__MODULE__, :_eql_set!), fname, sigkey, key, impl),
         Expr(:function, Expr(:call, fname, dparams...),
             Expr(:block,
