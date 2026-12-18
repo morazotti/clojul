@@ -35,16 +35,16 @@ using Lia
                                 (setq n (length (read-file PATH))))
                               (error () nil))
                             n)"""), env) == 4
-            # return-from through with-open-file (BUG lead-margaret-0md; @test_broken until fixed)
+            # return-from through with-open-file (BUG lead-margaret-0md)
             write(p, "abc\n")
             ev(q("(defun firstline () (with-open-file (s PATH) (return-from firstline (read-line s))) 'no)"), env)
-            @test_broken ev("(firstline)", env) == "abc"
+            @test ev("(firstline)", env) == "abc"
             compiles = try
                 ev(q("(defun firstline2 () (block b (with-open-file (s PATH) (return-from b (read-line s))) 'no))"), env); true
             catch
                 false
             end
-            @test_broken compiles
+            @test compiles
             # the same exits through handler-case and unwind-protect work
             ev("(defun hc () (handler-case (return-from hc 1) (error () 2)) 'no)", env)
             @test ev("(hc)", env) == 1
