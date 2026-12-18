@@ -50,6 +50,9 @@ compiled after it has been evaluated. `eval_string` does the same over text.
 | `src/core.jl` | the scientific core (module `Prelude`): functions over `Vector`/`Matrix`/`Dict`, see [core.md](core.md) |
 | `src/loader.jl` | `load_file`, `load_string` (one top-level form at a time), `find_source` (`.lisp`) |
 | `src/repl.jl` | REPL (LaTeX Tab), `main` (used by `bin/lia`) |
+| `src/loop.jl` | the `loop` macro, see [loop.md](loop.md) |
+| `src/conditions.jl` | conditions and restarts, see [conditions.md](conditions.md) |
+| `src/pkgs.jl` | the `lia--add` family over `Pkg`, see [packages.md](packages.md) |
 
 **Data structures.** They are Julia's: `Vector`, `Matrix`, `Dict`, mutable and
 contiguous, with no `cons` or lazy sequences. Core functions return new
