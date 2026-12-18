@@ -58,9 +58,12 @@ struct CEnv
     blocks::Vector{BlockEntry} # visible block names, innermost last
     specials::Set{Symbol}      # (declaim (special ...)): dynamically scoped variables
 end
+# The environment `new_env` made for each module: `(eval form)` compiles in it at run time.
+const ENV_OF_MOD = Dict{Module,Any}()
+
 function new_env(mod::Module=Module())
     import_core!(mod)
-    CEnv(mod, Dict{Symbol,Any}(), Set{Symbol}(), Set{Symbol}(), Dict{Symbol,Any}(), Dict{Symbol,Int}(), BlockEntry[], Set{Symbol}())
+    ENV_OF_MOD[mod] = CEnv(mod, Dict{Symbol,Any}(), Set{Symbol}(), Set{Symbol}(), Dict{Symbol,Any}(), Dict{Symbol,Int}(), BlockEntry[], Set{Symbol}())
 end
 _bind(env::CEnv, names) = CEnv(env.mod, env.macros, env.globals, union(env.locals, names), env.ftypes, env.opts, env.blocks, env.specials)
 _with_blocks(env::CEnv, blocks) = CEnv(env.mod, env.macros, env.globals, env.locals, env.ftypes, env.opts, blocks, env.specials)
@@ -406,6 +409,15 @@ function _arity(name, args, lo, hi=lo)
 end
 
 @special "quote" a e (_arity("quote", a, 1); QuoteNode(a[1]))
+# (eval form): compiles and evaluates the value of `form` in the module's global
+# environment (globals, defuns, macros; not lexical variables).
+# A quoted list arrives at run time as a Vector{Any} (see `_spec` in core.jl): back to a
+# form (Expr :list), recursively. So a vector literal inside quoted code reads as a list.
+_as_form(x::Vector{Any}) = Expr(:list, map(_as_form, x)...)
+_as_form(x) = x
+_runtime_eval(form, mod::Module) = eval_form(_as_form(form), ENV_OF_MOD[mod])
+@special "eval" a e (_arity("eval", a, 1); Expr(:call, _R(@__MODULE__, :_runtime_eval), compile_form(a[1], e), e.mod))
+
 @special "quasiquote" a e (_arity("quasiquote", a, 1); _qq(a[1], 1, e))
 
 @special "if" a e begin
