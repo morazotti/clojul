@@ -101,7 +101,8 @@ _results(out) = [strip(l) for l in split(replace(out, "\r" => ""), "\n")
         end
 
         @testset "Ctrl-C during an eval returns to the prompt" begin
-            for slow in ("(sleep 100)", "(dotimes (i 100000000) (make-array 100))")
+            for slow in ("(sleep 100)", "(dotimes (i 100000000) (make-array 100))",
+                         "(while t)", "(loop (+ 1 1))", "(do ((i 0 (+ i 1))) (nil))")
                 out, code, _ = _tty_run([slow * "\r", "\x03", "(+ 40 2)\r", _CD])
                 @test "42" in _results(out)
                 @test code == 0
