@@ -227,10 +227,11 @@
         (lisp-indent-line)))))
 
 (defun lia-repl-tab ()
-  "\\alpha<TAB> -> α (table of julia-mode); otherwise indents."
+  "\\alpha<TAB> -> α (table of julia-mode); otherwise indents.
+Like the terminal REPL, a prefix with one completion completes only the name."
   (interactive)
   (unless (and (>= (point) lia-repl--input-start)
-               (lia-latexsub lia-repl--input-start))
+               (lia-latexsub lia-repl--input-start t))
     (indent-for-tab-command)))
 
 (defun lia-repl-clear ()
