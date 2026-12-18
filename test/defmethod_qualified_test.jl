@@ -43,4 +43,43 @@ using Lia
         @test ev(env, "(area 3)") == 9
         @test_throws Lia.CompileError ev(env, "(defmethod 3 ((x fixnum)) x)")
     end
+    @testset "edge cases" begin
+        env = Lia.new_env()
+        ev(env, "(defstruct caixa (v 0))")
+        # several eql methods on one qualified name, different arities
+        ev(env, "(defmethod Base:+ ((a caixa) (b (eql 1))) :um)")
+        ev(env, "(defmethod Base:+ ((a caixa) (b (eql 2))) :dois)")
+        ev(env, "(defmethod Base:+ ((a caixa) (b (eql 1)) (c (eql 1))) :tri)")
+        @test ev(env, "(+ (make-caixa) 1)") == :um
+        @test ev(env, "(+ (make-caixa) 2)") == :dois
+        @test ev(env, "(+ (make-caixa) 1 1)") == :tri
+        # a general method defined after the eql ones does not shadow them
+        ev(env, "(defmethod Base:+ ((a caixa) (b t)) :geral)")
+        @test ev(env, "(+ (make-caixa) 1)") == :um
+        @test ev(env, "(+ (make-caixa) 9)") == :geral
+        # redefinition replaces the eql method
+        ev(env, "(defmethod Base:+ ((a caixa) (b (eql 1))) :novo)")
+        @test ev(env, "(+ (make-caixa) 1)") == :novo
+        # eql on the first parameter
+        ev(env, "(defmethod Base:+ ((a (eql 5)) (b caixa)) :e5)")
+        @test ev(env, "(+ 5 (make-caixa))") == :e5
+        @test ev(env, "(+ 5 6)") == 11
+        # &optional on a qualified name
+        ev(env, "(defmethod Base:* ((a caixa) &optional (b 1)) :opt)")
+        @test ev(env, "(* (make-caixa))") == :opt
+        # other Base generic (getindex via aref)
+        ev(env, "(defmethod Base:getindex ((a caixa) (i fixnum)) (* i 2))")
+        @test ev(env, "(aref (make-caixa) 4)") == 8
+    end
+
+    @testset "errors" begin
+        env = Lia.new_env()
+        ev(env, "(defstruct caixa (v 0))")
+        @test_throws Exception ev(env, "(defmethod Nope:f ((a caixa)) 1)")
+        @test_throws Exception ev(env, "(defmethod Base:nope-fn ((a caixa)) 1)")
+        @test_throws Exception ev(env, "(defmethod Base: ((a caixa)) 1)")
+        @test_throws Lia.CompileError ev(env, "(defmethod Base:+ :before ((a caixa)) 1)")
+        @test_throws Lia.CompileError ev(env, "(defmethod Base:+ ((a caixa) (b (eql))) 1)")
+        @test ev(env, "(+ 1 2)") == 3
+    end
 end
