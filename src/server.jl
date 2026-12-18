@@ -430,8 +430,8 @@ function server_main(args::AbstractVector{<:AbstractString})
         println(stderr, "lia: cannot listen on port ", port, ": ", sprint(showerror, e))
         return 1
     end
+    write(portfile, string(srv.port, "\n"))   # before the banner: whoever waits for the banner reads the file
     println(stdout, "lia server listening on 127.0.0.1:", srv.port); flush(stdout)
-    write(portfile, string(srv.port, "\n"))
     try
         wait(srv.closed)
     catch e
