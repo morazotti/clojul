@@ -176,3 +176,38 @@ end
     @test rs("(a #+julia-0.1 b)") == L(:a)
     @test rs("(a #+unix b)") == (Sys.isunix() ? L(:a, :b) : L(:a))
 end
+
+@testset "reader: #. (read-eval)" begin
+    with_re(f, v) = (old = Lia.READ_EVAL[]; Lia.READ_EVAL[] = v; try f() finally Lia.READ_EVAL[] = old end)
+    with_re(true) do
+        @test read_string("#.(+ 1 2)") == 3
+        @test read_string("(a #.(* 2 3) b)") == read_string("(a 6 b)")
+        @test read_string("#.#| c |# (+ 1 1)") == 2
+        @test_throws ReaderError read_string("#.")
+    end
+    with_re(false) do
+        e = try read_string("(a\n  #.(+ 1 2))"); nothing catch e e end
+        @test e isa ReaderError && e.line == 2 && e.col == 3
+        @test occursin("read-eval", e.msg)
+        @test_throws ReaderError read_all("#.(+ 1 2)")
+    end
+    with_re(nothing) do   # context: off by default (files), on interactive
+        @test_throws ReaderError read_string("#.(+ 1 2)")
+        Lia.with_interactive_read_eval() do
+            @test read_string("#.(+ 1 2)") == 3
+        end
+        @test_throws ReaderError read_string("#.(+ 1 2)")
+        out = IOBuffer()
+        Lia._repl_eval("#.(+ 1 2)", out, out, Lia.new_env())
+        @test occursin("3", String(take!(out)))
+    end
+    @test Lia.main(["--no-read-eval", "-e", "#.(+ 1 2)"]) == 1
+    @test Lia.main(["--read-eval", "-e", "#.(+ 1 2)"]) == 0
+    Lia.READ_EVAL[] = nothing
+    @test Lia.main(["-e", "#.(+ 1 2)"]) == 0
+    mktemp() do path, io
+        write(io, "#.(+ 1 2)"); close(io)
+        @test Lia.load_file(path, Lia.new_env(); err=IOBuffer()) == false
+        @test Lia.READ_EVAL[] === nothing
+    end
+end

@@ -73,9 +73,19 @@ nested.
 ### What does not exist
 
 Only the `#` dispatches above exist. Clojure's `#{}`, `#_`, `#?`, `#(` as an
-anonymous function, `^`, the `@` deref, `~` and `~@` do not exist; `#.` and `#p` are
-left out of v1. All of them give a `ReaderError`. (`#+` and `#-` do exist: see
+anonymous function, `^`, the `@` deref, `~` and `~@` do not exist; `#p` is
+left out. All of them give a `ReaderError`. (`#+` and `#-` do exist: see
 `Lia.FEATURES`.)
+
+### `#.` (read-eval)
+
+`#.expr` evaluates `expr` while reading and the value is the form read:
+`#.(+ 1 2)` reads as `3`. It is gated by `Lia.READ_EVAL` (`*read-eval*`): on in the
+REPL and in `-e`, off when running or loading files and in AOT, because it runs
+code while reading, which is dangerous with third-party sources. With it off, `#.`
+is a `ReaderError` with line and column. `lia --read-eval` / `lia --no-read-eval`
+force it on or off everywhere, files included; loading a file never turns it on by
+itself.
 
 ## kebab-case and snake_case
 

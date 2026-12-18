@@ -55,7 +55,10 @@ function _record_error!(env::CEnv, e)
 end
 
 "Evaluates the text (one or more forms) in the REPL: prints each result, stores *1/*e."
-function _repl_eval(text::AbstractString, out::IO, err::IO, env::CEnv)
+_repl_eval(text::AbstractString, out::IO, err::IO, env::CEnv) =
+    with_interactive_read_eval(() -> _repl_eval_(text, out, err, env))
+
+function _repl_eval_(text::AbstractString, out::IO, err::IO, env::CEnv)
     r = PosReader(IOBuffer(text))
     while true
         try
@@ -231,6 +234,8 @@ usage: lia [options] [file.lisp [args...]]
   (no arguments)     starts the REPL (Tab completes \\alpha to α)
   file.lisp          runs the file
   -e EXPR            evaluates EXPR and prints the result
+  --read-eval        enables #. (read-eval) everywhere, files included
+  --no-read-eval     disables #. everywhere (default: on in the REPL and -e, off in files)
   -i file.lisp       runs the file and enters the REPL
   compile file.lisp [-o out.jl]
                      generates .jl modules (one per .lisp; (load ...) becomes include)
@@ -239,6 +244,10 @@ usage: lia [options] [file.lisp [args...]]
 
 "Entry point of `lia`; returns the exit code."
 function main(args::AbstractVector{<:AbstractString}=ARGS)
+    args = collect(args)
+    while !isempty(args) && args[1] in ("--read-eval", "--no-read-eval")
+        READ_EVAL[] = popfirst!(args) == "--read-eval"
+    end
     isempty(args) && (_interactive_repl(); return 0)
     a = args[1]
     a == "compile" && return compile_main(args[2:end])
@@ -250,8 +259,10 @@ function main(args::AbstractVector{<:AbstractString}=ARGS)
         length(args) >= 2 || (println(stderr, "lia: -e needs an expression"); return 2)
         try
             r = PosReader(IOBuffer(args[2]))
-            while (f = read_form(r; eof_error=false, eof_value=EOF_MARK)) !== EOF_MARK
-                println(Base.invokelatest(print_str, eval_form(f, env)))
+            with_interactive_read_eval() do
+                while (f = read_form(r; eof_error=false, eof_value=EOF_MARK)) !== EOF_MARK
+                    println(Base.invokelatest(print_str, eval_form(f, env)))
+                end
             end
         catch e
             e isa InterruptException && rethrow()
