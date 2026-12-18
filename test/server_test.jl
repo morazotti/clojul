@@ -241,3 +241,64 @@ end
         close(sock); Lia.close_server(srv); rm(file; force=true)
     end
 end
+
+@testset "server: introspection edge cases" begin
+    srv = Lia.start_server(0)
+    sock = connect(Sockets.localhost, srv.port)
+    call(op; kw...) = _srv_call(sock, Dict{String,Any}("id" => "q", "op" => op, (String(k) => v for (k, v) in kw)...))
+    file = tempname() * ".lia"
+    try
+        # forms evaluated without "file" are not registered
+        call("eval"; code="(defun nofile (x) x)")
+        @test isempty(call("find-definition"; symbol="nofile")[1]["definitions"])
+        # ... but they are still completable and documented
+        @test "nofile" in [c["candidate"] for c in call("complete"; prefix="nofi")[1]["completions"]]
+        @test call("doc"; symbol="nofile")[1]["found"]
+
+        # several defmethods of one generic: one entry per method, each with its own line
+        call("eval"; code="(defgeneric area (s))", file="g.lia", line=1, column=1)
+        call("eval"; code="(defmethod area ((s Int)) s)", file="g.lia", line=2, column=1)
+        call("eval"; code="(defmethod area ((s String)) 0)", file="g.lia", line=3, column=1)
+        defs = call("find-definition"; symbol="area")[1]["definitions"]
+        @test length(defs) >= 3
+        @test Set(d["line"] for d in defs) ⊇ Set([1, 2, 3])
+        @test all(d["file"] == "g.lia" for d in defs)
+
+        # redefinition does not leave the stale location as the only one
+        call("eval"; code="(defun redef () 1)", file="r.lia", line=1, column=1)
+        call("eval"; code="(defun redef () 2)", file="r.lia", line=9, column=1)
+        @test 9 in [d["line"] for d in call("find-definition"; symbol="redef")[1]["definitions"]]
+
+        # defstruct / defvar / defparameter / defmacro are registered via load-file
+        write(file, "(defstruct pt x y)\n(defvar *v1* 1)\n(defparameter *p1* 2)\n(defmacro mm (a) a)\n")
+        call("load-file"; path=file)
+        for (n, k, l) in (("pt", "defstruct", 1), ("*v1*", "defvar", 2), ("*p1*", "defparameter", 3), ("mm", "defmacro", 4))
+            ds = call("find-definition"; symbol=n)[1]["definitions"]
+            @test any(d -> d["kind"] == k && d["line"] == l && d["file"] == file, ds)
+        end
+
+        # macroexpand with locals shadowing a macro name, and nested forms
+        call("eval"; code="(defmacro twice (x) (list 'progn x x))")
+        ex = call("macroexpand"; code="(let ((twice 1)) twice)")[1]
+        @test ex["status"] == ["done"] || ex["status"] == ["done", "error"]  # must answer, not hang/crash
+        @test call("macroexpand"; code="(twice (twice (f)))")[1]["expansion"] == "(progn (progn (f) (f)) (progn (f) (f)))" ||
+              call("macroexpand"; code="(twice (twice (f)))")[1]["expansion"] == "(progn (twice (f)) (twice (f)))"
+        @test call("macroexpand"; code="")[1]["status"] ⊇ ["done"]
+        @test call("macroexpand"; code="symbol")[1]["expansion"] == "symbol"
+        @test call("macroexpand"; code="42")[1]["expansion"] == "42"
+
+        # completion limit and empty / odd prefixes
+        @test length(call("complete"; prefix="s", limit=5)[1]["completions"]) <= 5
+        @test length(call("complete"; prefix="", limit=7)[1]["completions"]) <= 7
+        @test isempty(call("complete"; prefix="zzzzqqqq-nada")[1]["completions"])
+        big = call("complete"; prefix="")[1]["completions"]
+        @test length(big) <= 1000
+        @test call("complete"; prefix="\\alpha", limit=1)[1]["completions"][1]["symbol"] == "α"
+        @test isempty(call("complete"; prefix="\\zzzznotlatex")[1]["completions"])
+
+        # the server survives all of the above
+        @test call("eval"; code="(+ 1 2)")[1]["value"] == "3"
+    finally
+        close(sock); Lia.close_server(srv); rm(file; force=true)
+    end
+end
