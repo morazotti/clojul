@@ -14,6 +14,7 @@ using Lia
     include("values_test.jl")
     include("values_edge_test.jl")
     include("small_forms_test.jl")
+    include("eval_test.jl")
     include("setf_user_test.jl")
     include("setf_user_edge_test.jl")
     include("types_test.jl")
