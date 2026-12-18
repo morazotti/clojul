@@ -70,22 +70,58 @@ Accepted escapes: `\n`, `\t`, `\r`, `\0`, `\"`, `\\` and `\uXXXX`.
 `;` runs to the end of the line. `#| ... |#` is a block comment and can be
 nested.
 
+### `#+` and `#-` (features)
+
+`#+feature form` reads `form` only if the feature is present; `#-feature form`
+only if it is absent. A skipped form is read to find where it ends, but never
+compiled. The feature can be `(and ...)`, `(or ...)` or `(not ...)`.
+
+```lisp
+(println #+linux "linux" #-linux "something else")
+(println #+(and julia (not windows)) "unix-like julia")
+```
+
+The features are `julia`, `lia`, `julia-N` and `julia-N.M` (the running
+version, for example `julia-1.13`), the system (`linux`, `macos`,
+`windows`, and `unix`) and the architecture (`x86_64`...). An unknown
+feature is false. From Julia, `Lia.FEATURES` is the list; `push!` adds one.
+Lia has no `*features*` variable on the Lisp side. A malformed feature
+expression is a `ReaderError`.
+
 ### What does not exist
 
 Only the `#` dispatches above exist. Clojure's `#{}`, `#_`, `#?`, `#(` as an
-anonymous function, `^`, the `@` deref, `~` and `~@` do not exist; `#p` is
-left out. All of them give a `ReaderError`. (`#+` and `#-` do exist: see
-`Lia.FEATURES`.)
+anonymous function, `^`, the `@` deref, `~` and `~@` do not exist, nor do
+`#p` (pathnames), `#S(...)` and user-defined reader macros
+(`set-macro-character`, `set-dispatch-macro-character`). All of them give a
+`ReaderError`. (`#+`, `#-` and `#.` do exist.)
 
 ### `#.` (read-eval)
 
 `#.expr` evaluates `expr` while reading and the value is the form read:
-`#.(+ 1 2)` reads as `3`. It is gated by `Lia.READ_EVAL` (`*read-eval*`): on in the
-REPL and in `-e`, off when running or loading files and in AOT, because it runs
-code while reading, which is dangerous with third-party sources. With it off, `#.`
-is a `ReaderError` with line and column. `lia --read-eval` / `lia --no-read-eval`
-force it on or off everywhere, files included; loading a file never turns it on by
-itself.
+`#.(+ 1 2)` reads as `3`.
+
+```
+$ lia -e '#.(+ 1 2)'
+3
+```
+
+**Security.** `#.` runs code *while the text is read*, before anything is
+compiled, so reading a file you did not write could run anything on your
+machine. That is why it is off by default for files:
+
+| Where | `#.` |
+|-------|------|
+| the REPL and `lia -e` | on |
+| `lia file.lisp`, `(load ...)`, `-i file.lisp`, `lia compile` | off: a `ReaderError` with line and column |
+| `lia --read-eval ...` | on everywhere, files included |
+| `lia --no-read-eval ...` | off everywhere, the REPL included |
+
+Loading a file never turns it on by itself, even when the `load` is called
+from the REPL, and `-i file.lisp` reads the file with it off before the REPL
+opens. Use `--read-eval` only for sources you trust. The flag goes before
+the file or expression, and after `--env=DIR`. The setting is `Lia.READ_EVAL`
+(`*read-eval*` in Common Lisp).
 
 ## kebab-case and snake_case
 

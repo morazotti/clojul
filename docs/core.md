@@ -33,6 +33,7 @@ Conventions:
 | Arrays | `make-array array-dimensions array-dimension array-rank array-total-size vector-push-extend iota linspace eye` |
 | Hash tables | `hash-table-count hash-table-keys hash-table-values remhash clrhash maphash` |
 | Output | `format princ prin1 terpri write-line pr-str` |
+| Files | `read-file write-file read-lines read-line write-line` (and the form `with-open-file`) |
 | Linear algebra | `dot cross norm det inv tr diag diagm kron eigvals eigen svd qr lu` |
 | Statistics | `mean median std var cor cov` |
 | Forms (macros) | `list` and the sequence ones (`first rest append length`) also accept lists of forms |
@@ -50,6 +51,20 @@ Conventions:
 - `make-array` without `:initial-element` gives zeros (`Float64`, or `:element-type`).
 - `format` understands `~a ~s ~d ~f ~% ~~`; destination `t` prints, `nil` returns the string.
 - `list` builds a form (for macros). For data, use `vector` or `#(...)`.
+
+## Files
+
+| Call | Result |
+|------|--------|
+| `(read-file path)` | the contents as a `String` |
+| `(write-file path text)` | replaces the file with `text`; returns `text` |
+| `(read-lines path)` | the lines, as a `Vector{String}` |
+| `(read-line [stream])` | the next line without its newline; `nil` at the end |
+| `(write-line text [stream])` | `text` and a newline, on stdout or `stream`; returns `text` |
+
+`stream` comes from `with-open-file` (see [compiler.md](compiler.md#files)).
+Paths are relative to the working directory; a missing file is Julia's
+`SystemError`.
 
 ## Conversion at the boundaries
 

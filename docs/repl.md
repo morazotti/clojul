@@ -9,8 +9,15 @@ bin/lia file.lisp [args...]   # runs the file
 bin/lia -e '(+ 1 2)'       # evaluates the forms and prints each result
 bin/lia -i file.lisp    # runs the file and enters the REPL
 bin/lia compile file.lisp [-o out.jl]   # compiles to .jl modules (see aot.md)
+bin/lia --env=DIR ...      # user package environment (first argument; see packages.md)
+bin/lia --read-eval ...    # enables #. everywhere; --no-read-eval disables it everywhere
 bin/lia -h                 # help
 ```
+
+Options go in this order: `--env=DIR`, then `--read-eval`/`--no-read-eval`, then
+the file, `-e`, `-i` or `compile`. `#.` is on in the REPL and `-e` and off
+for files; see [reader.md](reader.md#-read-eval). Where `(using X)` finds its
+packages, and `lia--add`, are in [packages.md](packages.md).
 
 ## Loader: one top-level form at a time
 
@@ -144,7 +151,7 @@ the REPL that opens next.
 |--------|------------------------------------------------|
 | 0      | success                                        |
 | 1      | error running a file or evaluating `-e`        |
-| 2      | incorrect usage (unknown option, `-e` without an expression) |
+| 2      | incorrect usage (unknown option, `-e` without an expression, `--env` with a missing directory) |
 
 ## Limitations
 
