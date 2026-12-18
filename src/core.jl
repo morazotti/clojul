@@ -322,12 +322,24 @@ hash_table_values(h) = collect(values(h))
 
 # ---- output ------------------------------------------------------------------
 
+# ~a of a condition is its message (showerror), not its constructor form
+_princ_str(x) = x isa Union{AbstractString,Char} ? x : x isa Exception ? sprint(showerror, x) : _print_str(x)
+
 "(princ x): human-readable form (strings and chars without quotes). Returns x."
-princ(x) = (print(x isa Union{AbstractString,Char} ? x : _print_str(x)); x)
+princ(x) = (print(_princ_str(x)); x)
 "(prin1 x): reader-readable form. Returns x."
 prin1(x) = (print(_print_str(x)); x)
 terpri() = (println(); nothing)
-write_line(s) = (println(s); s)
+"(write-line s [stream]): s followed by a newline, on stdout or `stream`. Returns s."
+write_line(s, io::IO=stdout) = (println(io, s); s)
+"(read-line [stream]): next line without the newline; nil at the end of the stream."
+read_line(io::IO=stdin) = eof(io) ? nothing : readline(io)
+"(read-file path): the contents of the file as a String."
+read_file(path) = read(string(path), String)
+"(write-file path text): writes text to the file (replacing it). Returns text."
+write_file(path, text) = (write(string(path), text); text)
+"(read-lines path): the lines of the file, as a Vector{String}."
+read_lines(path) = readlines(string(path))
 pr_str(x) = _print_str(x)
 
 """
@@ -350,7 +362,7 @@ function format(dest, ctl::AbstractString, args...)
         elseif d in ('a', 's', 'd', 'f')
             k <= Base.length(args) || throw(ArgumentError("format: too few arguments"))
             a = args[k]; k += 1
-            if d == 'a'; print(io, a isa Union{AbstractString,Char} ? a : _print_str(a))
+            if d == 'a'; print(io, _princ_str(a))
             elseif d == 's'; print(io, _print_str(a))
             elseif d == 'd'; print(io, a)
             else print(io, a isa AbstractFloat ? a : float(a))
@@ -365,6 +377,17 @@ function format(dest, ctl::AbstractString, args...)
     print(dest === true ? stdout : dest, s)
     nothing
 end
+
+# ---- restarts (the condition system is in conditions.jl) -------------------------
+
+"(invoke-restart name-or-restart args...): unwinds to the restart-case that established it."
+invoke_restart(r, args...) = _parent._invoke_restart(r, args...)
+"(compute-restarts [condition]): the active restarts, innermost first."
+compute_restarts(c=nothing) = _parent._compute_restarts(c)
+"(find-restart name [condition]): the innermost active restart with that name, or nil."
+find_restart(name, c=nothing) = _parent._find_restart(name, c)
+"(restart-name restart): its name as a symbol."
+restart_name(r) = Symbol(replace(String(r.name), "_" => "-"))
 
 # ---- names visible in the environments -------------------------------------------
 

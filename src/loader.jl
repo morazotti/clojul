@@ -28,7 +28,7 @@ end
 function error_message(e)
     e isa ReaderError ? string("Read error: ", e.msg, " (line ", e.line, ", column ", e.col, ")") :
     e isa CompileError ? string("Compile error: ", e.msg) :
-    string("Error: ", sprint(showerror, e))
+    string("Error: ", sprint(showerror, e), restart_note(e))
 end
 
 """
