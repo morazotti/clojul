@@ -78,3 +78,105 @@ end
         Lia.close_server(srv)
     end
 end
+
+@testset "server: robustness" begin
+    srv = Lia.start_server(0)
+    c1 = connect(Sockets.localhost, srv.port)
+    c2 = connect(Sockets.localhost, srv.port)
+    try
+        # unicode in code, values and stdout
+        r = _srv_call(c1, Dict("id" => "u1", "op" => "eval", "code" => "(println \"λ→😀\") \"é\""))
+        @test join(m["out"] for m in r if haskey(m, "out")) == "λ→😀\n"
+        @test [m["value"] for m in r if haskey(m, "value")][end] == "\"é\""
+
+        # large output arrives whole, and the value stays separate
+        r = _srv_call(c1, Dict("id" => "l1", "op" => "eval",
+                               "code" => "(dotimes (i 20000) (println \"linha longa de saida \" i)) 7"))
+        out = join(m["out"] for m in r if haskey(m, "out"))
+        @test count(==('\n'), out) == 20000 && endswith(out, "linha longa de saida 19999\n")
+        @test [m["value"] for m in r if haskey(m, "value")][end] == "7"
+
+        # a large code payload
+        big = "(+ " * join(fill("1", 5000), " ") * ")"
+        r = _srv_call(c1, Dict("id" => "l2", "op" => "eval", "code" => big))
+        @test r[1]["value"] == "5000"
+
+        # two connections evaluating at once: each gets only its own messages
+        write(c1, Lia.json_string(Dict("id" => "a", "op" => "eval", "code" => "(sleep 0.3) (println \"A\") 1")), '\n')
+        write(c2, Lia.json_string(Dict("id" => "b", "op" => "eval", "code" => "(sleep 0.3) (println \"B\") 2")), '\n')
+        ra, rb = Dict{String,Any}[], Dict{String,Any}[]
+        for (sock, acc) in ((c1, ra), (c2, rb))
+            while true
+                m = _J(readline(sock)); push!(acc, m)
+                haskey(m, "status") && break
+            end
+        end
+        @test all(m["id"] == "a" for m in ra) && all(m["id"] == "b" for m in rb)
+        @test join(m["out"] for m in ra if haskey(m, "out")) == "A\n"
+        @test join(m["out"] for m in rb if haskey(m, "out")) == "B\n"
+        @test [m["value"] for m in ra if haskey(m, "value")][end] == "1"
+        @test [m["value"] for m in rb if haskey(m, "value")][end] == "2"
+
+        # connections do not share the default session
+        _srv_call(c1, Dict("id" => "d1", "op" => "eval", "code" => "(defvar only-c1 5)"))
+        r = _srv_call(c2, Dict("id" => "d2", "op" => "eval", "code" => "only-c1"))
+        @test any(haskey(m, "ex") for m in r)
+
+        # stderr goes to "err"; a Julia error inside the code is reported, not fatal
+        r = _srv_call(c1, Dict("id" => "e1", "op" => "eval", "code" => "(error \"boom\")"))
+        @test r[end]["status"] == ["done", "error"] && any(haskey(m, "ex") && occursin("boom", m["ex"]) for m in r)
+        r = _srv_call(c1, Dict("id" => "e2", "op" => "eval", "code" => "(+ 1 1)"))
+        @test r[1]["value"] == "2"
+
+        # unknown session, missing code, missing op, non-object JSON
+        r = _srv_call(c1, Dict("id" => "x1", "op" => "eval", "session" => "nope", "code" => "1"))
+        @test r[1]["status"] == ["done", "error"]
+        r = _srv_call(c1, Dict("id" => "x2", "op" => "eval"))
+        @test r[1]["status"] == ["done", "error"]
+        r = _srv_call(c1, Dict("id" => "x3"))
+        @test r[1]["status"] == ["done", "error"]
+        write(c1, "[1,2]\n")
+        @test haskey(_J(readline(c1)), "err")
+
+        # interrupt with nothing running
+        r = _srv_call(c1, Dict("id" => "i1", "op" => "interrupt", "interrupt-id" => "zzz"))
+        @test r[1]["status"] == ["done", "session-idle"]
+
+        # a client that drops mid-eval does not stop the server
+        write(c2, Lia.json_string(Dict("id" => "k", "op" => "eval", "code" => "(sleep 30)")), '\n')
+        sleep(0.3); close(c2)
+        sleep(0.3)
+        r = _srv_call(c1, Dict("id" => "k2", "op" => "eval", "code" => "(+ 3 3)"))
+        @test r[1]["value"] == "6"
+        c3 = connect(Sockets.localhost, srv.port)
+        r = _srv_call(c3, Dict("id" => "k3", "op" => "eval", "code" => "(+ 4 4)"))
+        @test r[1]["value"] == "8"
+        close(c3)
+    finally
+        close(c1); isopen(c2) && close(c2)
+        Lia.close_server(srv)
+    end
+end
+
+@testset "server: lia --server (CLI)" begin
+    root = dirname(@__DIR__)
+    mktempdir() do dir
+        pf = joinpath(dir, "port")
+        cmd = `$(joinpath(root, "bin", "lia")) --server 0 --port-file $pf`
+        proc = open(pipeline(cmd; stderr=devnull), "r")
+        try
+            banner = readline(proc)
+            @test occursin(r"^lia server listening on 127\.0\.0\.1:\d+$", banner)
+            port = parse(Int, match(r":(\d+)$", banner).captures[1])
+            @test parse(Int, strip(read(pf, String))) == port
+            sock = connect(Sockets.localhost, port)
+            r = _srv_call(sock, Dict("id" => "1", "op" => "eval", "code" => "(* 6 7)"))
+            @test r[1]["value"] == "42"
+            close(sock)
+        finally
+            kill(proc, Base.SIGINT)
+            wait(proc)
+        end
+        @test !isfile(pf)
+    end
+end
