@@ -817,8 +817,12 @@ end
 
 # ---- multiple values: a Tuple, with one value as itself and none as nil ----
 
-_mv_list(x) = x isa Tuple ? collect(Any, x) : x === nothing ? Any[] : Any[x]
-_mv_nth(x, i::Integer) = x isa Tuple ? (1 <= i <= length(x) ? x[i] : nothing) : (i == 1 ? x : nothing)
+# Tuples and factorizations (Eigen, SVD, LU, QR...) hold several values; anything else is one.
+_mv_multi(x) = x isa Tuple || x isa LinearAlgebra.Factorization
+# Factorizations define iterate but not length.
+_mv_collect(x) = (v = Any[]; for e in x; push!(v, e); end; v)
+_mv_list(x) = _mv_multi(x) ? _mv_collect(x) : x === nothing ? Any[] : Any[x]
+_mv_nth(x, i::Integer) = _mv_multi(x) ? (v = _mv_collect(x); 1 <= i <= length(v) ? v[i] : nothing) : (i == 1 ? x : nothing)
 
 @special "values" a e begin
     cs = [compile_form(x, e) for x in a]

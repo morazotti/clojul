@@ -5,6 +5,8 @@ module Lia
 # namespace and REPL (Clojure) stay in src/ without being included, until
 # they are replaced by the following issues.
 
+import LinearAlgebra
+
 include("data.jl")
 include("reader.jl")
 include("compiler.jl")
