@@ -34,6 +34,7 @@ using Lia
     include("defmethod_struct_test.jl")
     include("core_test.jl")
     include("core_edge_test.jl")
+    include("files_test.jl")
     include("core_inference_test.jl")
     include("core_inference_edge_test.jl")
     include("narrow_test.jl")

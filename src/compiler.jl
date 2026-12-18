@@ -311,6 +311,38 @@ macro special(name, args, env, body)
     :(SPECIAL[Symbol($name)] = ($(esc(args)), $(esc(env))) -> $(esc(body)))
 end
 
+# Runtime of with-open-file; Base.open(f, ...) closes the stream even if `f` throws.
+function _with_open_file(f, path, opts::Pair...)
+    o = Dict{Symbol,Any}(Symbol(replace(String(k), '-' => '_')) => v for (k, v) in opts)
+    for k in keys(o)
+        k in (:direction, :if_exists, :if_does_not_exist) ||
+            throw(ArgumentError("with-open-file: unknown option :$k"))
+    end
+    dir = get(o, :direction, :input)
+    ifex = get(o, :if_exists, dir === :append ? :append : :supersede)
+    ifne = get(o, :if_does_not_exist, dir === :input ? :error : :create)
+    path = string(path)
+    exists = ispath(path)
+    if !exists
+        ifne === :error && dir === :input && return open(f, path, "r")  # Julia's own error, with the path
+        ifne === :error && throw(SystemError("opening file \"$path\"", 2))
+        ifne === nothing && return nothing
+    end
+    if dir === :input
+        return open(f, path, "r")
+    elseif dir === :output || dir === :append
+        if exists
+            ifex === :error && throw(ArgumentError("with-open-file: file already exists: $path"))
+            ifex === nothing && return nothing
+            ifex in (:supersede, :append, :overwrite) ||
+                throw(ArgumentError("with-open-file: invalid :if-exists $ifex"))
+        end
+        mode = dir === :append || ifex === :append ? "a" : "w"
+        return open(f, path, mode)
+    end
+    throw(ArgumentError("with-open-file: :direction must be :input, :output or :append, got $dir"))
+end
+
 function _arity(name, args, lo, hi=lo)
     lo <= length(args) <= hi ||
         throw(CompileError("($name ...): expected $(lo == hi ? lo : "$lo to $hi") arguments, got $(length(args))"))
@@ -901,6 +933,23 @@ end
         Expr(:for, Expr(:(=), v, Expr(:call, _R(@__MODULE__, :_seq), seq)), _body_or_nil(a[2:end], _bind(be, [v])))
     end
 end
+
+# (with-open-file (s path :direction :input|:output|:append [:if-exists ..]
+# [:if-does-not-exist ..]) body...): closes the file on exit, even on error.
+@special "with-open-file" a e begin
+    _arity("with-open-file", a, 1, typemax(Int))
+    spec = a[1]
+    _islist(spec) && length(spec.args) >= 2 && iseven(length(spec.args)) && spec.args[1] isa Symbol ||
+        throw(CompileError("with-open-file: (stream path [:key value]...) expected"))
+    v = kebab_to_snake(spec.args[1])
+    opts = spec.args[3:end]
+    all(j -> opts[j] isa QuoteNode, 1:2:length(opts)) ||
+        throw(CompileError("with-open-file: options must be keywords"))
+    pairs = [Expr(:call, :(=>), opts[j], compile_form(opts[j+1], e)) for j in 1:2:length(opts)]
+    body = Expr(:function, Expr(:tuple, v), _body_or_nil(a[2:end], _bind(e, [v])))
+    Expr(:call, _R(@__MODULE__, :_with_open_file), body, compile_form(spec.args[2], e), pairs...)
+end
+
 
 # ---- case / ecase / prog1 / prog2 / while / do ----------------------------
 
