@@ -145,7 +145,7 @@
 ;; ---- LaTeX Tab ---------------------------------------------------------------
 
 (ert-deftest lia-repl/latex-tab ()
-  (skip-unless (lia-repl--latex-table))
+  (skip-unless (lia-latex-table))
   (lia-test--with-repl
    (goto-char (point-max))
    (insert "(+ \\alpha")

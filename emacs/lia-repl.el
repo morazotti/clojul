@@ -18,14 +18,8 @@
 (require 'ring)
 (require 'lisp-mode)
 (require 'subr-x)
+(require 'lia-common)
 (require 'lia-client)
-(require 'julia-mode-latexsubs nil t)
-
-(defvar julia-mode-latexsubs)
-
-(defcustom lia-program "lia"
-  "The `lia' executable (bin/lia on the PATH, or a full path)."
-  :type 'string :group 'lia)
 
 (defcustom lia-jack-in-timeout 120
   "Seconds `lia-jack-in' waits for the server to start."
@@ -55,41 +49,6 @@
   "Text written to stderr." :group 'lia)
 (defface lia-repl-error-face '((t :inherit error))
   "Errors in the REPL." :group 'lia)
-
-;; ---- LaTeX -> Unicode (\alpha<TAB> -> α) -------------------------------------
-
-(defun lia-repl--latex-table ()
-  "The table \\name -> symbol of julia-mode, or nil without julia-mode."
-  (and (boundp 'julia-mode-latexsubs) (hash-table-p julia-mode-latexsubs)
-       julia-mode-latexsubs))
-
-(defun lia-repl--latex-start (&optional limit)
-  "Start of the \\... token that ends at point (not before LIMIT), or nil.
-The token is as in `latex_completions' of src/repl.jl."
-  (save-excursion
-    (when (re-search-backward "\\\\[^][ \t\n(){}\"'`,;\\]*\\=" limit t)
-      (match-beginning 0))))
-
-(defun lia-repl-latexsub (&optional limit)
-  "Replaces the \\name before point by its symbol.
-An exact name (\\alpha) or a prefix with one completion is replaced; a prefix
-with several completions offers them (`completion-in-region').  Returns
-non-nil if there was a \\ token with completions."
-  (let ((table (lia-repl--latex-table))
-        (beg (lia-repl--latex-start limit)))
-    (when (and table beg)
-      (let* ((tok (buffer-substring-no-properties beg (point)))
-             (sym (gethash tok table))
-             (cands (and (not sym) (all-completions tok table))))
-        (cond (sym (delete-region beg (point)) (insert sym) t)
-              ((null cands) nil)
-              ((null (cdr cands))
-               (delete-region beg (point)) (insert (gethash (car cands) table)) t)
-              (t (let ((completion-extra-properties
-                        (list :annotation-function
-                              (lambda (s) (concat " " (gethash s table))))))
-                   (completion-in-region beg (point) table))
-                 t))))))
 
 ;; ---- buffer state ------------------------------------------------------------
 
@@ -271,7 +230,7 @@ non-nil if there was a \\ token with completions."
   "\\alpha<TAB> -> α (table of julia-mode); otherwise indents."
   (interactive)
   (unless (and (>= (point) lia-repl--input-start)
-               (lia-repl-latexsub lia-repl--input-start))
+               (lia-latexsub lia-repl--input-start))
     (indent-for-tab-command)))
 
 (defun lia-repl-clear ()

@@ -15,10 +15,7 @@
 (require 'cl-lib)
 (require 'json)
 (require 'subr-x)
-
-(defgroup lia nil
-  "Lia, a Lisp on Julia."
-  :group 'languages)
+(require 'lia-common)
 
 (cl-defstruct (lia-client-conn (:constructor lia-client--make-conn))
   process
