@@ -64,3 +64,9 @@ nem compilador. Os `.lisp` entram como dependências da precompilação
 (`include_dependency`): editar um deles refaz o cache. As macros definidas nos
 `.lisp` valem entre eles, mas não para o código Julia do pacote. Exemplo:
 `examples/lia-demo`.
+
+## Extensões `.lia` e `.lisp`
+
+`lia compile` aceita `.lia` e `.lisp`. Um nome sem extensão em `(load "x")`
+resolve para `x.lia` antes de `x.lisp`. Se `x.lia` e `x.lisp` forem carregados
+explicitamente no mesmo programa, os dois gerariam `x.jl`: evite ter os dois.
