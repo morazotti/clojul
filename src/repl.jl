@@ -210,7 +210,12 @@ function repl_tty(; history::Bool=true, env::CEnv=user_env())
         push!(entries, text)
         _remember!(text)
         REPL.history_reset_state(hp)
-        _repl_eval(text, stdout, stdout, env)
+        try
+            _repl_eval(text, stdout, stdout, env)
+        catch e
+            e isa InterruptException || rethrow()
+            println(stdout, "^C")   # Ctrl-C during the eval: back to the prompt
+        end
     end
     history && _save_history(entries)
     nothing
