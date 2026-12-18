@@ -1,7 +1,12 @@
-# Condition system (basic): error, warn, handler-case, ignore-errors, unwind-protect,
-# assert, define-condition. No restarts or handler-bind: a condition is an exception
-# that handler-case catches with a try/catch, testing the clause types in order and
-# rethrowing if none matches.
+# Condition system: error, warn, signal, handler-case, handler-bind, restart-case,
+# with-simple-restart, invoke-restart, ignore-errors, unwind-protect, assert,
+# define-condition. A condition is an exception. `signal`/`error` first walk the stack
+# of handler clusters (innermost first) calling the matching handlers at the point of the
+# signal, without unwinding; handler-case is a cluster whose handler throws, so a
+# try/catch (testing the clause types in order, rethrowing if none matches) does the
+# unwinding. invoke-restart throws a RestartInvoke that the restart-case that
+# established the restart catches. The two stacks are task-local vectors (not
+# ScopedValue: bodies stay in the same Julia body, so return-from still works through them).
 #
 # Condition types are named by CL symbols (snake_case here). Julia exceptions are
 # mapped to those names (DivideError -> division-by-zero -> arithmetic-error -> error ...);
@@ -67,9 +72,117 @@ end
 
 "Is the exception `e` of the condition type `name` (snake_case symbol)? `t` matches everything."
 function condition_is(e, name::Symbol)
-    e isa InterruptException && return false
+    (e isa InterruptException || e isa RestartInvoke) && return false
     name === :t && return true
     name in _add_ancestors!(Set{Symbol}(), _cl_name(e))
+end
+
+# ---- handler and restart stacks -------------------------------------------------
+
+struct Handler
+    test::Any    # condition -> Bool
+    fn::Any      # condition -> any; returning means "decline"
+end
+
+struct Restart
+    name::Symbol
+    frame::Any   # identity of the restart-case that established it
+    index::Int   # clause number in that restart-case
+    report::Any  # string, function of a stream, or nothing
+    test::Any    # condition -> Bool, or nothing
+end
+Base.show(io::IO, r::Restart) = print(io, "#<restart ", replace(String(r.name), "_" => "-"), ">")
+
+"Thrown by invoke-restart; the restart-case that owns `restart` catches it and runs the clause."
+struct RestartInvoke <: Exception
+    restart::Restart
+    args::Vector{Any}
+end
+Base.showerror(io::IO, e::RestartInvoke) = print(io, "restart ", e.restart, " invoked outside its restart-case")
+
+_stack(key::Symbol, ::Type{T}) where T = get!(() -> T[], task_local_storage(), key)::Vector{T}
+_hstack() = _stack(:lia_handlers, Vector{Handler})
+_rstack() = _stack(:lia_restarts, Restart)
+
+# enter/leave a dynamic extent: push `item`, and truncate back on leaving
+_enter!(st, item) = (n = length(st); push!(st, item); (st, n))
+_leave!(tok) = (resize!(tok[1], tok[2]); nothing)
+_enter_handlers!(cluster) = _enter!(_hstack(), cluster)
+_enter_restarts!(rs) = (st = _rstack(); n = length(st); append!(st, rs); (st, n))
+
+"Calls the matching handlers, innermost cluster first, each with only the outer ones active."
+function _signal(c)
+    st = _hstack()
+    for i in length(st):-1:1
+        task_local_storage(:lia_handlers, st[1:i-1])
+        try
+            for h in st[i]
+                h.test(c) && h.fn(c)
+            end
+        finally
+            task_local_storage(:lia_handlers, st)
+        end
+    end
+    nothing
+end
+
+_rname(x::Symbol) = kebab_to_snake(x)
+_rname(x::QuoteNode) = _rname(x.value)
+_rname(x) = throw(ArgumentError("restart name expected, got " * print_str(x)))
+
+_applicable(r::Restart, c) = r.test === nothing || c === nothing || truthy(r.test(c))
+
+function _compute_restarts(c=nothing)
+    [r for r in reverse(_rstack()) if _applicable(r, c)]
+end
+
+function _find_restart(name, c=nothing)
+    name isa Restart && return name
+    n = _rname(name)
+    for r in reverse(_rstack())
+        r.name === n && _applicable(r, c) && return r
+    end
+    nothing
+end
+
+_restart_text(r::Restart) =
+    r.report isa AbstractString ? r.report : r.report isa Function ? sprint(r.report) :
+    replace(String(r.name), "_" => "-")
+
+function _invoke_restart(r, args...)
+    rs = _find_restart(r)
+    if rs === nothing
+        avail = join((replace(String(x.name), "_" => "-") for x in _compute_restarts()), ", ")
+        throw(BuiltinCondition(:control_error, "invoke-restart: no restart named " *
+            (r isa Union{Symbol,QuoteNode} ? replace(String(_rname(r)), "_" => "-") : print_str(r)) *
+            " is active" * (isempty(avail) ? "" : " (available: $avail)"), r))
+    end
+    throw(RestartInvoke(rs, Any[args...]))
+end
+
+# (use-value v), (continue) ...: invoke the restart if active, otherwise return nil
+function _std_restart(name::Symbol, args...)
+    r = _find_restart(name)
+    r === nothing && return nothing
+    throw(RestartInvoke(r, Any[args...]))
+end
+function _abort(args...)
+    r = _find_restart(:abort)
+    r === nothing && throw(BuiltinCondition(:control_error, "abort: no restart named abort is active", nothing))
+    throw(RestartInvoke(r, Any[args...]))
+end
+
+# The restarts active when an error went unhandled, for the REPL to list (it prints after unwinding).
+const LAST_UNHANDLED = Ref{Any}((nothing, Restart[]))
+function _unhandled(c)
+    LAST_UNHANDLED[] = (c, _compute_restarts(c))
+    nothing
+end
+function restart_note(e)
+    c, rs = LAST_UNHANDLED[]
+    (c === e && !isempty(rs)) || return ""
+    "\nRestarts available when it was signaled:" *
+        join(("\n  $i: ($(replace(String(r.name), "_" => "-"))) $(_restart_text(r))" for (i, r) in enumerate(rs)))
 end
 
 # ---- error / warn ---------------------------------------------------------------
@@ -84,18 +197,44 @@ function _builtin_condition(kind::Symbol; format_control=nothing, format_argumen
     BuiltinCondition(kind, msg, datum)
 end
 
-"(error \"fmt\" args...) or (error condition): signals the error (throws)."
-_error(x::AbstractString, args...) = throw(ErrorException(_format(x, args...)))
-_error(x::Exception, args...) = throw(x)
+"(error \"fmt\" args...) or (error condition): signals the condition (handlers run first), then throws."
+_error(x::AbstractString, args...) = _error(ErrorException(_format(x, args...)))
+function _error(x::Exception)
+    _signal(x)
+    _unhandled(x)
+    throw(x)
+end
+_error(x::Exception, args...) = _error(x)
 _error(x, args...) = throw(ArgumentError("error: expected a format string or a condition, got " * print_str(x)))
 
-"(warn \"fmt\" args...) or (warn condition): prints the warning to stderr; returns nil."
+"(warn \"fmt\" args...) or (warn condition): signals the warning under a muffle-warning restart; if no handler muffles it, prints it to stderr; returns nil."
 function _warn(x, args...)
-    msg = x isa AbstractString ? _format(x, args...) :
-          x isa Exception ? sprint(showerror, x) :
-          throw(ArgumentError("warn: expected a format string or a condition, got " * print_str(x)))
-    println(stderr, "WARNING: ", msg)
+    w = x isa AbstractString ? LiaWarning(_format(x, args...)) :
+        x isa Exception ? x :
+        throw(ArgumentError("warn: expected a format string or a condition, got " * print_str(x)))
+    fr = Ref(0)
+    r = Restart(:muffle_warning, fr, 1, "Skip warning.", nothing)
+    tok = _enter_restarts!([r])
+    try
+        try
+            _signal(w)
+        finally
+            _leave!(tok)
+        end
+    catch ev
+        ev isa RestartInvoke && ev.restart === r && return nothing
+        rethrow()
+    end
+    println(stderr, "WARNING: ", sprint(showerror, w))
     nothing
+end
+
+"(signal condition) or (signal \"fmt\" args...): calls the matching handlers; returns nil if they all decline."
+function _signal_cond(x, args...)
+    c = x isa Exception ? x :
+        x isa AbstractString ? BuiltinCondition(:simple_condition, _format(x, args...), nothing) :
+        throw(ArgumentError("signal: expected a format string or a condition, got " * print_str(x)))
+    _signal(c)
 end
 
 _quoted_name(x) = x isa Expr && x.head === :quote && x.args[1] isa Symbol ? x.args[1] : nothing
@@ -119,6 +258,7 @@ end
 
 @special "error" a e Expr(:call, _R(@__MODULE__, :_error), _signal_args("error", a, e)...)
 @special "warn" a e Expr(:call, _R(@__MODULE__, :_warn), _signal_args("warn", a, e)...)
+@special "signal" a e Expr(:call, _R(@__MODULE__, :_signal_cond), _signal_args("signal", a, e)...)
 
 # ---- handler-case -------------------------------------------------------------
 
@@ -149,6 +289,28 @@ function _bind_body(var, val, body, e)
     Expr(:let, Expr(:block, Expr(:(=), var, val)), _body_or_nil(body, _bind(e, [var])))
 end
 
+# Handler cluster of a handler-case: a handler that throws, so the enclosing try/catch unwinds to it.
+function _catch_cluster(clauses, e)
+    c = _gensym("c")
+    test = Expr(:||, (_handler_test(_handler_clause(cl)[1], c, e) for cl in clauses)...)
+    isempty(clauses) && (test = false)
+    Expr(:ref, _R(@__MODULE__, :Handler), Expr(:call, _R(@__MODULE__, :Handler), Expr(:->, c, test), _R(Base, :throw)))
+end
+
+# `mk()` compiles a body inside a dynamic extent entered by `enter` (an expression giving the
+# token). The extent is left on normal exit, on an exception and on a return-from out of it.
+function _in_extent(mk, enter)
+    tok, v, ev = _gensym("tok"), _gensym("v"), _gensym("ex")
+    push!(EXTENT_TOKENS, tok)
+    body = try mk() finally pop!(EXTENT_TOKENS) end
+    leave = Expr(:call, _R(@__MODULE__, :_leave!), tok)
+    Expr(:let, Expr(:block, Expr(:(=), tok, enter)),
+         Expr(:block, Expr(:local, v),
+              Expr(:try, Expr(:(=), v, body), ev, Expr(:block, leave, Expr(:call, :rethrow))),
+              leave, v))
+end
+_in_handlers(mk, cluster) = _in_extent(mk, Expr(:call, _R(@__MODULE__, :_enter_handlers!), cluster))
+
 @special "handler-case" a e begin
     _arity("handler-case", a, 1, typemax(Int))
     clauses = a[2:end]
@@ -162,7 +324,7 @@ end
         type, var, body = _handler_clause(cl)
         chain = Expr(:if, _handler_test(type, ev, e), _bind_body(var, ev, body, e), chain)
     end
-    form = compile_form(a[1], e)
+    form = _in_handlers(() -> compile_form(a[1], e), _catch_cluster(hcl, e))
     if isempty(noerr)
         Expr(:try, form, ev, Expr(:block, chain))
     else
@@ -182,15 +344,26 @@ end
 end
 
 @special "ignore-errors" a e begin
-    ev = _gensym("condition")
-    Expr(:try, _body_or_nil(a, e), ev,
+    ev, c = _gensym("condition"), _gensym("c")
+    cluster = Expr(:ref, _R(@__MODULE__, :Handler), Expr(:call, _R(@__MODULE__, :Handler),
+                               Expr(:->, c, Expr(:call, _R(@__MODULE__, :condition_is), c, QuoteNode(:error))),
+                               _R(Base, :throw)))
+    Expr(:try, _in_handlers(() -> _body_or_nil(a, e), cluster), ev,
          Expr(:block, Expr(:if, Expr(:call, _R(@__MODULE__, :condition_is), ev, QuoteNode(:error)),
                            nothing, Expr(:call, :rethrow))))
 end
 
 @special "unwind-protect" a e begin
     _arity("unwind-protect", a, 1, typemax(Int))
-    Expr(:try, compile_form(a[1], e), false, false, _body_or_nil(a[2:end], e))
+    # No try/finally (a goto cannot leave one): the cleanup runs on normal exit, in a catch that
+    # rethrows, and, copied by _return_from, before a return-from jumping out of the protected form.
+    cleanup = _body_or_nil(a[2:end], e)
+    push!(EXTENT_TOKENS, cleanup)
+    body = try compile_form(a[1], e) finally pop!(EXTENT_TOKENS) end
+    v, ev = _gensym("v"), _gensym("ex")
+    Expr(:block, Expr(:local, v),
+         Expr(:try, Expr(:(=), v, body), ev, Expr(:block, deepcopy(cleanup), Expr(:call, :rethrow))),
+         cleanup, v)
 end
 
 # (assert test [(places...)] ["fmt" args...]): the places are accepted and ignored
@@ -204,6 +377,103 @@ end
     Expr(:if, _test(compile_form(a[1], e)), nothing,
          Expr(:call, _R(@__MODULE__, :_error), msg...))
 end
+
+# ---- handler-bind / restarts ------------------------------------------------------
+
+# (handler-bind ((type handler)...) body...): the handlers run at the point of the signal
+# and unwind only if they invoke a restart (or throw).
+@special "handler-bind" a e begin
+    _arity("handler-bind", a, 1, typemax(Int))
+    _islist(a[1]) || throw(CompileError("handler-bind: binding list expected, got $(print_str(a[1]))"))
+    hs = Any[]
+    for b in a[1].args
+        _islist(b) && length(b.args) == 2 ||
+            throw(CompileError("handler-bind: invalid binding $(print_str(b)); expected (type handler)"))
+        c = _gensym("c")
+        push!(hs, Expr(:call, _R(@__MODULE__, :Handler), Expr(:->, c, _handler_test(b.args[1], c, e)),
+                       compile_form(b.args[2], e)))
+    end
+    _in_handlers(() -> _body_or_nil(a[2:end], e), Expr(:ref, _R(@__MODULE__, :Handler), hs...))
+end
+
+# clause (name lambda-list [:report r] [:test f] [:interactive i] body...)
+function _restart_clause(cl, e)
+    _islist(cl) && length(cl.args) >= 2 && cl.args[1] isa Symbol && _islist(cl.args[2]) &&
+        all(x -> x isa Symbol, cl.args[2].args) ||
+        throw(CompileError("restart-case: invalid clause $(print_str(cl)); expected (name (var...) body...)"))
+    report = test = nothing
+    body = cl.args[3:end]
+    while length(body) >= 2 && body[1] isa QuoteNode && body[1].value in (:report, :test, :interactive)
+        k, v = body[1].value, body[2]
+        k === :report && (report = compile_form(v, e))
+        k === :test && (test = compile_form(v, e))
+        body = body[3:end]
+    end
+    kebab_to_snake(cl.args[1]), cl.args[2].args, report, test, body
+end
+
+# the variables of a restart lambda list bound from the invoke-restart arguments `args`
+function _restart_bindings(ll, args, who)
+    binds, names, mode = Any[], Symbol[], :req
+    i = 0
+    for p in ll
+        if p === Symbol("&optional"); mode = :opt; continue
+        elseif p === Symbol("&rest"); mode = :rest; continue
+        end
+        v = kebab_to_snake(p); push!(names, v); i += 1
+        val = mode === :req ? Expr(:call, _R(@__MODULE__, :_restart_arg), args, i, who) :
+              mode === :opt ? Expr(:if, Expr(:call, :<=, i, Expr(:call, :length, args)), Expr(:ref, args, i), nothing) :
+              Expr(:call, _R(Base, :getindex), args, Expr(:call, :(:), i, Expr(:call, :length, args)))
+        push!(binds, Expr(:(=), v, val))
+    end
+    binds, names
+end
+_restart_arg(args, i, who) = i <= length(args) ? args[i] :
+    throw(ArgumentError("restart $who: too few arguments ($(length(args)) given)"))
+
+@special "restart-case" a e begin
+    _arity("restart-case", a, 1, typemax(Int))
+    clauses = [_restart_clause(cl, e) for cl in a[2:end]]
+    fr, ev, args = _gensym("frame"), _gensym("condition"), _gensym("args")
+    rs = Expr(:vect, (Expr(:call, _R(@__MODULE__, :Restart), QuoteNode(n), fr, i, rep, tst)
+                      for (i, (n, _, rep, tst, _)) in enumerate(clauses))...)
+    chain = Expr(:call, :rethrow)
+    for (i, (n, ll, _, _, body)) in reverse(collect(enumerate(clauses)))
+        binds, names = _restart_bindings(ll, args, replace(String(n), "_" => "-"))
+        run = Expr(:let, Expr(:block, binds...), _body_or_nil(body, _bind(e, names)))
+        chain = Expr(:if, Expr(:call, :(==), Expr(:., Expr(:., ev, QuoteNode(:restart)), QuoteNode(:index)), i), run, chain)
+    end
+    inner = _in_extent(() -> compile_form(a[1], e), Expr(:call, _R(@__MODULE__, :_enter_restarts!), rs))
+    Expr(:let, Expr(:block, Expr(:(=), fr, Expr(:call, _R(Base, :Ref), 0))),
+         Expr(:try, inner, ev,
+              Expr(:block,
+                   Expr(:if, Expr(:&&, Expr(:call, :isa, ev, _R(@__MODULE__, :RestartInvoke)),
+                                  Expr(:call, :(===), Expr(:., Expr(:., ev, QuoteNode(:restart)), QuoteNode(:frame)), fr)),
+                        Expr(:let, Expr(:block, Expr(:(=), args, Expr(:., ev, QuoteNode(:args)))), Expr(:block, chain)),
+                        Expr(:call, :rethrow)))))
+end
+
+# (with-simple-restart (name "fmt" args...) body...): invoke-restart name returns nil from the form
+@special "with-simple-restart" a e begin
+    _arity("with-simple-restart", a, 1, typemax(Int))
+    _islist(a[1]) && !isempty(a[1].args) && a[1].args[1] isa Symbol ||
+        throw(CompileError("with-simple-restart: expected (name format-control args...), got $(print_str(a[1]))"))
+    spec = a[1].args
+    report = length(spec) == 1 ? String(spec[1]) : Expr(:list, :format, nothing, spec[2:end]...)
+    compile_form(Expr(:list, Symbol("restart-case"), Expr(:list, :progn, a[2:end]...),
+                      Expr(:list, spec[1], Expr(:list), QuoteNode(:report), report)), e)
+end
+
+# standard restart functions: invoke the restart if active, otherwise return nil (abort: error)
+for (nm, kind) in (("continue", :continue), ("muffle-warning", :muffle_warning),
+                   ("use-value", :use_value), ("store-value", :store_value))
+    @eval @special $nm a e begin
+        _arity($nm, a, 0, 2)
+        Expr(:call, _R(@__MODULE__, :_std_restart), QuoteNode($(QuoteNode(kind))),
+             (compile_form(x, e) for x in a[1:min(end, $(kind in (:use_value, :store_value) ? 1 : 0))])...)
+    end
+end
+@special "abort" a e Expr(:call, _R(@__MODULE__, :_abort))
 
 # ---- define-condition -----------------------------------------------------------
 
