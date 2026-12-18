@@ -714,7 +714,10 @@ function _kwpairs(f, args)
     pairs
 end
 
-@special "defstruct" a e begin
+@special "defstruct" a e _defstruct(a, e)
+
+# `super` is the Julia supertype of the struct (define-condition uses Exception).
+function _defstruct(a, e; super=nothing)
     _arity("defstruct", a, 1, typemax(Int))
     spec = a[1]
     name = _islist(spec) ? _head(spec) : spec
@@ -758,7 +761,7 @@ end
     STRUCT_TYPES[kebab_to_snake(name)] = T
     snake = kebab_to_snake(name)
     fdecl = [mutable && r ? Expr(:const, Expr(:(::), f, t)) : Expr(:(::), f, t) for (f, t, r) in zip(fields, types, ro)]
-    sdef = Expr(:struct, mutable, T, Expr(:block, fdecl...))
+    sdef = Expr(:struct, mutable, super === nothing ? T : Expr(:<:, T, super), Expr(:block, fdecl...))
     kws = [Expr(:kw, f, compile_form(d, e)) for (f, d) in zip(fields, defaults)]
     make = Symbol("make_", snake)
     defs = Any[

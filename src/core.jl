@@ -322,8 +322,11 @@ hash_table_values(h) = collect(values(h))
 
 # ---- output ------------------------------------------------------------------
 
+# ~a of a condition is its message (showerror), not its constructor form
+_princ_str(x) = x isa Union{AbstractString,Char} ? x : x isa Exception ? sprint(showerror, x) : _print_str(x)
+
 "(princ x): human-readable form (strings and chars without quotes). Returns x."
-princ(x) = (print(x isa Union{AbstractString,Char} ? x : _print_str(x)); x)
+princ(x) = (print(_princ_str(x)); x)
 "(prin1 x): reader-readable form. Returns x."
 prin1(x) = (print(_print_str(x)); x)
 terpri() = (println(); nothing)
@@ -359,7 +362,7 @@ function format(dest, ctl::AbstractString, args...)
         elseif d in ('a', 's', 'd', 'f')
             k <= Base.length(args) || throw(ArgumentError("format: too few arguments"))
             a = args[k]; k += 1
-            if d == 'a'; print(io, a isa Union{AbstractString,Char} ? a : _print_str(a))
+            if d == 'a'; print(io, _princ_str(a))
             elseif d == 's'; print(io, _print_str(a))
             elseif d == 'd'; print(io, a)
             else print(io, a isa AbstractFloat ? a : float(a))

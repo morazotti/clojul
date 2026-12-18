@@ -34,6 +34,8 @@ using Lia
     include("defmethod_test.jl")
     include("defmethod_eql_edge_test.jl")
     include("defmethod_struct_test.jl")
+    include("conditions_test.jl")
+    include("conditions_edge_test.jl")
     include("core_test.jl")
     include("core_edge_test.jl")
     include("files_test.jl")
