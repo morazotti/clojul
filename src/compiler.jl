@@ -154,6 +154,9 @@ Compiles a read form into a Julia Expr. `defmacro` and the macros
 used during compilation run in `env.mod`.
 """
 function compile_form(x::Symbol, env::CEnv)
+    if (q = _qualified(x, env)) !== nothing
+        return _R(q[1].mod, kebab_to_snake(q[2]))   # u/f: the namespace's own binding
+    end
     r = _sym(x)
     r isa Symbol && _is_special(r, env) ? Expr(:ref, _special_ref(r)) : r
 end
@@ -193,7 +196,9 @@ end
 function _compile_list(x::Expr, env::CEnv)
     isempty(x.args) && return nothing
     f, args = x.args[1], x.args[2:end]
-    if f isa Symbol
+    if f isa Symbol && (q = _qualified(f, env)) !== nothing
+        haskey(q[1].macros, q[2]) && return compile_form(_expand(q[2], args, q[1]), env)
+    elseif f isa Symbol
         kebab_to_snake(f) in env.locals || begin
             haskey(env.macros, f) && return compile_form(_expand(f, args, env), env)
             sf = get(SPECIAL, f, nothing)
@@ -908,7 +913,9 @@ end
 # pragmatic setf: variable, aref, gethash, field (Mod:field) or getindex-like.
 function _setf1(place, val, e)
     v = compile_form(val, e)
-    if place isa Symbol
+    if place isa Symbol && (q = _qualified(place, e)) !== nothing
+        return Expr(:call, _R(Core, :setglobal!), q[1].mod, QuoteNode(kebab_to_snake(q[2])), v)
+    elseif place isa Symbol
         s = kebab_to_snake(place)
         _is_special(s, e) && return Expr(:(=), Expr(:ref, _special_ref(s)), v)
         asg = Expr(:(=), s, v)
@@ -1447,6 +1454,7 @@ function eval_string(src::AbstractString, env::CEnv=new_env())
     r = nothing
     for f in read_all(src)
         r = eval_form(f, env)
+        env = next_env(f, env)
     end
     r
 end

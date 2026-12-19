@@ -55,8 +55,10 @@ these. Vectors print as `[1 2 3]` and matrices as `(matrix [[1 2] [3 4]])`.
 | `~x` | `Expr(:unquote, x)` |
 | `~@x` | `Expr(:unquote_splice, x)` |
 
-The comma **is** whitespace, as in Clojure: `[1, 2, 3]` reads as `[1 2 3]`. A bare `~`
-is the symbol `~`.
+The comma **is** whitespace, as in Clojure: `[1, 2, 3]` and `{:a 1, :b 2}` read as without the commas.
+A bare `~` (followed by a space or a closing delimiter) is the Julia operator, not an unquote.
+
+`#_ form` discards the next form: `[1 #_ 2 3]` reads as `[1 3]`.
 
 ### Numbers
 
