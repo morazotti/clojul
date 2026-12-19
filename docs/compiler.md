@@ -496,11 +496,11 @@ Julia's dot syntax:
 forms; what it returns is compiled in place of the call.
 
 ```lisp
-(defmacro unless2 (c a b) `(if ,c ,b ,a))
+(defmacro unless2 (c a b) `(if ~c ~b ~a))
 (unless2 false 1 2)    ;=> 1
 ```
 
-- Quasiquote: `` ` `` with `,` (inserts the value) and `,@` (inserts the elements
+- Quasiquote: `` ` `` with `~` (inserts the value) and `~@` (inserts the elements
   of a list; `nil` inserts nothing). Nested quasiquotes are accepted.
 - **Macros are not hygienic**, as in Common Lisp: the compiler renames nothing.
   For a temporary variable inside the macro, use `gensym`.
@@ -518,5 +518,5 @@ forms; what it returns is compiled in place of the call.
 
 - `(let ((t 1)) t)` ignores the binding of `t`: `t` is always `true`.
 - `(+)` with no arguments fails: Julia has no `+()`.
-- `,@` accepts a value that is not a list (`,@5` becomes the element `5`).
+- `~@` accepts a value that is not a list (`~@5` becomes the element `5`).
 - `(map)` with no arguments leaks Julia's `MethodError` instead of `CompileError`.
