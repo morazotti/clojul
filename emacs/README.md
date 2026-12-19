@@ -30,6 +30,13 @@
   `lia-complete-limit` (candidates asked, default 200).
   TAB in `lia-mode` first tries `\name` → Unicode, then `indent-for-tab-command`, so
   `tab-always-indent` (`complete`) makes it complete when the line is already indented.
+- Eldoc and `lia-describe-symbol` (`lia-complete.el`): `lia-eldoc-function` shows
+  `name (arglist...)` for the head of the form at point (or the symbol under point), with
+  the current argument highlighted; Julia names show their first method signature. It asks
+  the server (op `doc`) asynchronously, so typing never blocks; answers are cached by
+  symbol and dropped with the completion cache after an eval/load-file. Without a live
+  connection it shows nothing. `C-c C-d` (`lia-describe-symbol`, also in `*lia-repl*`)
+  shows the full doc in `*lia-doc*`.
 - `.lisp` files stay out of `lia-mode` unless `lia-mode-handle-lisp-files` is set.
 
 Tests: `emacs -Q --batch -L emacs -L <julia-mode dir> -l emacs/lia-mode-test.el -l emacs/lia-repl-test.el -l emacs/lia-complete-test.el -f ert-run-tests-batch-and-exit`

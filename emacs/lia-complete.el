@@ -12,6 +12,7 @@
 
 (require 'cl-lib)
 (require 'subr-x)
+(require 'eldoc)
 (require 'lia-common)
 (require 'lia-client)
 
@@ -28,9 +29,13 @@
 (defvar lia-complete--cache nil
   "Cons (CONN . TABLE): TABLE maps a prefix to its candidates (strings).")
 
+(defvar lia-complete--doc-cache nil
+  "Cons (CONN . TABLE): TABLE maps a symbol to its `doc' response (alist).")
+
 (defun lia-complete-invalidate (&rest _)
-  "Forgets the cached candidates (names may have been defined)."
-  (setq lia-complete--cache nil))
+  "Forgets the cached candidates and docs (names may have been defined)."
+  (setq lia-complete--cache nil
+        lia-complete--doc-cache nil))
 
 (defun lia-complete--conn ()
   "The live connection for this buffer, or nil."
@@ -93,12 +98,128 @@
           :annotation-function #'lia-complete--annotation
           :company-kind #'lia-complete--kind)))
 
+;;;; Eldoc and lia-describe-symbol (op `doc')
+
+(defun lia-complete--doc-table (conn)
+  (unless (and lia-complete--doc-cache (eq (car lia-complete--doc-cache) conn))
+    (setq lia-complete--doc-cache (cons conn (make-hash-table :test #'equal))))
+  (cdr lia-complete--doc-cache))
+
+(defun lia-complete--doc-async (conn symbol callback)
+  "Calls CALLBACK with the `doc' response for SYMBOL: at once if cached,
+otherwise when the server answers (never blocks)."
+  (let ((table (lia-complete--doc-table conn)))
+    (pcase (gethash symbol table 'miss)
+      ('miss
+       (lia-client-send
+        conn `((op . "doc") (symbol . ,symbol))
+        (lambda (r)
+          (when (assq 'found r)
+            (puthash symbol r table)
+            (funcall callback r)))))
+      (r (funcall callback r)))))
+
+(defun lia-complete--context ()
+  "(SYMBOL . ARG-INDEX) at point, or nil.
+SYMBOL is the head of the innermost list around point, ARG-INDEX the
+position of the argument being typed (0 on the head itself); outside a
+list, the symbol under point."
+  (save-excursion
+    (let* ((here (point))
+           (open (nth 1 (syntax-ppss)))
+           (stop "^][ \t\n(){}\"'`,;"))
+      (if (not (and open (eq (char-after open) ?\()))
+          (let ((beg (progn (skip-chars-backward stop) (point)))
+                (end (progn (skip-chars-forward stop) (point))))
+            (when (< beg end)
+              (cons (buffer-substring-no-properties beg end) 0)))
+        (goto-char (1+ open))
+        (skip-chars-forward " \t\n")
+        (let* ((beg (point))
+               (end (progn (skip-chars-forward stop) (point)))
+               (sym (buffer-substring-no-properties beg end))
+               (n 0))
+          (when (and (> end beg) (not (string-match-p "\\\\" sym)))
+            (if (>= here end)
+                (condition-case nil
+                    (progn
+                      (skip-chars-forward " \t\n")
+                      (while (and (< (point) here) (not (eq (char-after) ?\))))
+                        (forward-sexp 1)
+                        (when (< (point) here) (cl-incf n))
+                        (skip-chars-forward " \t\n")))
+                  (scan-error nil))
+              (setq n -1))
+            (cons sym (if (< n 0) 0 (1+ n)))))))))
+
+(defun lia-complete--format-signature (name arglist index)
+  "\"NAME (ARGS...)\" with the argument at INDEX (1-based) in bold."
+  (cond
+   ((string-match-p "\\`(" arglist)
+    (let* ((inner (substring arglist 1 (and (string-suffix-p ")" arglist) -1)))
+           (parts (split-string inner "[ \t\n]+" t))
+           (cur (and (> index 0) (min (1- index) (1- (length parts)))))
+           (rest-pos (cl-position-if (lambda (p) (member p '("&rest" "&body"))) parts)))
+      (when (and rest-pos cur (> cur (1+ rest-pos))) (setq cur (1+ rest-pos)))
+      (concat (propertize name 'face 'font-lock-function-name-face) " ("
+              (string-join
+               (cl-loop for p in parts for i from 0
+                        collect (if (eql i cur) (propertize p 'face 'eldoc-highlight-function-argument) p))
+               " ")
+              ")")))
+   (t (let ((sig (car (split-string arglist " @ "))))
+        (propertize sig 'face 'font-lock-function-name-face)))))
+
+(defun lia-eldoc-function (callback &rest _)
+  "`eldoc-documentation-functions' member: signature of the head of the form.
+Asynchronous (the answer is cached by symbol); silent without a connection."
+  (when-let* ((conn (lia-complete--conn))
+              (ctx (lia-complete--context)))
+    (let ((name (car ctx)) (index (cdr ctx)))
+      (lia-complete--doc-async
+       conn name
+       (lambda (r)
+         (when-let* (((eq (alist-get 'found r) t))
+                     (arglists (alist-get 'arglist r))
+                     ((consp (append arglists nil))))
+           (funcall callback
+                    (lia-complete--format-signature
+                     name (car (append arglists nil)) index)
+                    :thing name))))
+      t)))
+
+(defun lia-describe-symbol (symbol)
+  "Shows the full documentation of SYMBOL in a help buffer."
+  (interactive
+   (list (let ((def (car (lia-complete--context))))
+           (read-string (format-prompt "Describe Lia symbol" def) nil nil def))))
+  (let ((conn (lia-complete--conn)))
+    (unless conn (user-error "Lia: not connected"))
+    (let* ((resp (lia-client-request-sync conn `((op . "doc") (symbol . ,symbol)) 5))
+           (r (cl-find-if (lambda (x) (assq 'found x)) resp)))
+      (unless (eq (alist-get 'found r) t)
+        (user-error "Lia: no documentation for %s" symbol))
+      (with-current-buffer (get-buffer-create "*lia-doc*")
+        (let ((inhibit-read-only t))
+          (erase-buffer)
+          (insert (propertize symbol 'face 'bold)
+                  (if-let* ((k (alist-get 'kind r))) (format "  [%s]" k) "")
+                  "\n\n")
+          (dolist (a (append (alist-get 'arglist r) nil))
+            (insert "  " a "\n"))
+          (insert "\n" (or (alist-get 'doc r) "") "\n")
+          (goto-char (point-min)))
+        (special-mode)
+        (pop-to-buffer (current-buffer))))))
+
 (defun lia-complete-setup ()
   "Sets `completion-at-point-functions' (buffer-locally): LaTeX, symbols, dabbrev."
   (when (fboundp 'dabbrev-capf)
     (add-hook 'completion-at-point-functions #'dabbrev-capf 90 t))
   (add-hook 'completion-at-point-functions #'lia-symbol-capf 50 t)
-  (add-hook 'completion-at-point-functions #'lia-latex-capf 10 t))
+  (add-hook 'completion-at-point-functions #'lia-latex-capf 10 t)
+  (add-hook 'eldoc-documentation-functions #'lia-eldoc-function nil t)
+  (eldoc-mode 1))
 
 (provide 'lia-complete)
 ;;; lia-complete.el ends here

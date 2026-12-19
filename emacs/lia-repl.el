@@ -78,6 +78,7 @@
     (define-key map (kbd "C-c M-o") #'lia-repl-clear)
     (define-key map (kbd "C-c C-l") #'lia-repl-clear)
     (define-key map (kbd "C-c C-q") #'lia-quit)
+    (define-key map (kbd "C-c C-d") #'lia-describe-symbol)
     (define-key map (kbd "M-p") #'lia-repl-previous-input)
     (define-key map (kbd "M-n") #'lia-repl-next-input)
     (define-key map (kbd "C-<up>") #'lia-repl-previous-input)
