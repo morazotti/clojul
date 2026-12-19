@@ -62,6 +62,7 @@ across calls to keep definitions. Invalid-form errors are `CompileError`.
 | `(do ((var init [step])...) (test result...) f...)` | iterates with parallel steps; `do*` steps in sequence |
 | `(case key (keys f...)... (t f...))` | `keys` is one key or a list of keys, compared with `eql`; `t` or `otherwise` is the default; no match gives `nil` |
 | `(ecase key ...)` | like `case`, but an error when nothing matches |
+| `(match key (pattern f...)...)` | first clause whose pattern fits; patterns: `_` (anything), a symbol (binds it in `f...`), `(or p...)` (literals and `_` only), literals (numbers, strings, characters, keywords, `nil`) and `'sym`; no match gives `nil`. Expands to an `if` chain: same speed as the hand-written one (`bench/match_bench.jl`) |
 | `(prog1 a f...)`, `(prog2 a b f...)` | evaluate in order, return the first / second value |
 | `(block name f...)`, `(return-from name v)`, `(return v)` | see [block](#block-return-from-and-return) |
 | `(values a b...)`, `(multiple-value-bind ...)` | see [multiple values](#multiple-values) |

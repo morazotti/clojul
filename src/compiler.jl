@@ -1270,6 +1270,59 @@ end
 @special "case" a e _case("case", a, e)
 @special "ecase" a e _case("ecase", a, e)
 
+# ---- match ------------------------------------------------------------------
+# (match key (pattern f...)...) expands to an if/elseif chain on one temporary. Patterns: `_`
+# (anything), a symbol (binds it), `(or p...)` (literals / `_` only), `'sym`, and literals
+# (numbers, strings, characters, keywords, nil). No clause matching gives nil.
+
+_match_literal(p) = !(p isa Symbol) && !_islist(p)
+_match_quoted(p) = _islist(p) && _head(p) === :quote && length(p.args) == 2
+
+function _match_test(t, p)
+    p === nothing && return Expr(:call, :(===), t, nothing)
+    p isa String && return Expr(:&&, Expr(:call, :isa, t, :String), Expr(:call, :(==), t, p))
+    _match_quoted(p) && return _key_test(t, p.args[2])
+    _match_literal(p) && return _key_test(t, p)
+    throw(CompileError("match: invalid pattern $(print_str(p))"))
+end
+
+# Julia test for `p` on `t`, and the symbol it binds (or nothing)
+function _match_pattern(t, p, name)
+    p === :_ && return true, nothing
+    if p isa Symbol
+        p === :t && throw(CompileError("match: t is not a pattern (use _ or a variable)"))
+        return true, kebab_to_snake(p)
+    end
+    if _islist(p) && _head(p) === :or
+        length(p.args) >= 2 || throw(CompileError("match: (or) needs at least one pattern"))
+        tests = Any[]
+        for q in p.args[2:end]
+            tq, b = _match_pattern(t, q, name)
+            b === nothing || throw(CompileError("match: variables are not allowed inside or: $(print_str(q))"))
+            push!(tests, tq)
+        end
+        return foldl((x, y) -> x === true || y === true ? true : Expr(:||, x, y), tests), nothing
+    end
+    _match_test(t, p), nothing
+end
+
+@special "match" a e begin
+    _arity("match", a, 1, typemax(Int))
+    t = _gensym("match_key")
+    function build(clauses)
+        isempty(clauses) && return nothing
+        cl = clauses[1]
+        _islist(cl) && !isempty(cl.args) || throw(CompileError("(match ...): invalid clause $(print_str(cl))"))
+        test, b = _match_pattern(t, cl.args[1], "match")
+        be = b === nothing ? e : _bind(e, [b])
+        body = _body_or_nil(cl.args[2:end], be)
+        b === nothing || (body = Expr(:let, Expr(:block, Expr(:(=), b, t)), body))
+        test === true && return (length(clauses) == 1 ? body : throw(CompileError("(match ...): irrefutable pattern must be last")))
+        Expr(:if, test, body, build(clauses[2:end]))
+    end
+    Expr(:let, Expr(:block, Expr(:(=), t, compile_form(a[1], e))), Expr(:block, build(a[2:end])))
+end
+
 @special "prog1" a e begin
     _arity("prog1", a, 1, typemax(Int))
     t = _gensym("prog1_val")
