@@ -20,6 +20,7 @@
 (require 'subr-x)
 (require 'lia-common)
 (require 'lia-client)
+(require 'lia-complete)
 
 (defcustom lia-jack-in-timeout 120
   "Seconds `lia-jack-in' waits for the server to start."
@@ -94,6 +95,7 @@
   (setq-local lia-repl--output (point-max-marker))
   (setq-local lia-repl--input-start (point-max-marker))
   (setq-local lia-repl--history (make-ring lia-repl-history-size))
+  (lia-complete-setup)
   (lia-repl--read-history)
   (add-hook 'kill-buffer-hook #'lia-repl--write-history nil t)
   (add-hook 'kill-emacs-hook #'lia-repl--write-all-histories))
@@ -156,6 +158,7 @@
       (with-current-buffer buffer
         (lia-repl-handle response)
         (when (lia-client-done-p response)
+          (lia-complete-invalidate)
           (setq lia-repl--eval-id nil)
           (lia-repl--show-prompt))))))
 

@@ -1,0 +1,83 @@
+;;; lia-complete-test.el --- ERT tests for lia-complete -*- lexical-binding: t; -*-
+(require 'ert)
+(require 'lia-mode)
+
+(defvar lia-complete-test--calls nil)
+
+(defmacro lia-complete-test--with-server (cands &rest body)
+  "Runs BODY with a fake live connection whose `complete' answers CANDS."
+  `(let ((lia-complete--cache nil) (lia-complete-test--calls nil)
+         (lia-client-current (lia-client--make-conn)))
+     (cl-letf (((symbol-function 'lia-client-live-p) (lambda (c) (and c t)))
+               ((symbol-function 'lia-client-request-sync)
+                (lambda (_c req &optional _t)
+                  (push (alist-get 'prefix req) lia-complete-test--calls)
+                  `(((id . "1") (completions . ,,cands))
+                    ((id . "1") (status "done"))))))
+       ,@body)))
+
+(defconst lia-complete-test--sqrt
+  '(((candidate . "sqrt") (type . "function") (symbol . "sqrt"))
+    ((candidate . "sqr-all") (type . "macro") (symbol . "sqr-all"))))
+
+(defun lia-complete-test--capf (text)
+  (with-temp-buffer (insert text) (lia-mode) (lia-symbol-capf)))
+
+(ert-deftest lia-complete/completes-sqr ()
+  (lia-complete-test--with-server lia-complete-test--sqrt
+    (let ((r (lia-complete-test--capf "(sqr")))
+      (should (= (nth 0 r) 2))
+      (should (= (nth 1 r) 5))
+      (should (equal (nth 2 r) '("sqrt" "sqr-all")))
+      (should (equal (funcall (plist-get (nthcdr 3 r) :annotation-function)
+                              (car (nth 2 r)))
+                     " function"))
+      (should (eq (funcall (plist-get (nthcdr 3 r) :company-kind) (cadr (nth 2 r)))
+                  'macro)))))
+
+(ert-deftest lia-complete/symbol-chars ()
+  (lia-complete-test--with-server nil
+    (lia-complete-test--capf "(foo ok-bar!?.baz")
+    (should (equal lia-complete-test--calls '("ok-bar!?.baz")))))
+
+(ert-deftest lia-complete/latex-left-alone ()
+  (lia-complete-test--with-server lia-complete-test--sqrt
+    (should-not (lia-complete-test--capf "(f \\alp"))
+    (should-not lia-complete-test--calls)))
+
+(ert-deftest lia-complete/cache-and-invalidate ()
+  (lia-complete-test--with-server lia-complete-test--sqrt
+    (lia-complete-test--capf "sqr")
+    (lia-complete-test--capf "sqr")
+    (should (= (length lia-complete-test--calls) 1))
+    (lia-complete-invalidate)
+    (lia-complete-test--capf "sqr")
+    (should (= (length lia-complete-test--calls) 2))))
+
+(ert-deftest lia-complete/no-connection ()
+  (let ((lia-client-current nil) (lia-complete--cache nil))
+    (should-not (lia-complete-test--capf "(sqr"))))
+
+(ert-deftest lia-complete/timeout-is-nil ()
+  (let ((lia-complete--cache nil) (lia-client-current (lia-client--make-conn)))
+    (cl-letf (((symbol-function 'lia-client-live-p) (lambda (c) (and c t)))
+              ((symbol-function 'lia-client-request-sync)
+               (lambda (&rest _) (error "Lia: no answer"))))
+      (should-not (lia-complete-test--capf "(sqr")))))
+
+(ert-deftest lia-complete/capf-order ()
+  (with-temp-buffer
+    (lia-mode)
+    (let ((fns completion-at-point-functions))
+      (should (< (cl-position #'lia-latex-capf fns)
+                 (cl-position #'lia-symbol-capf fns)))
+      (when (fboundp 'dabbrev-capf)
+        (should (< (cl-position #'lia-symbol-capf fns)
+                   (cl-position #'dabbrev-capf fns)))))))
+
+(ert-deftest lia-complete/repl-has-capf ()
+  (with-temp-buffer
+    (lia-repl-mode)
+    (should (memq #'lia-symbol-capf completion-at-point-functions))))
+
+(provide 'lia-complete-test)
