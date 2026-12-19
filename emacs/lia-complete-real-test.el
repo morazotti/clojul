@@ -1,0 +1,75 @@
+;;; lia-complete-real-test.el --- lia-symbol-capf against a real server -*- lexical-binding: t; -*-
+
+;; emacs -Q --batch -L emacs -L PATH/TO/julia-mode -l emacs/lia-complete-real-test.el \
+;;       -f ert-run-tests-batch-and-exit
+;; Starts `lia --server' (needs julia; the tests are skipped without it).
+
+;;; Code:
+
+(require 'ert)
+(require 'cl-lib)
+(require 'lia-mode)
+(require 'lia-repl)
+
+(defconst lia-complete-real--root
+  (file-name-directory (directory-file-name
+                        (file-name-directory (or load-file-name buffer-file-name)))))
+
+(defun lia-complete-real--start ()
+  "Starts the server; returns (PROC . CONN)."
+  (let* ((default-directory lia-complete-real--root)
+         (buf (generate-new-buffer " *lia-real-server*"))
+         (proc (make-process :name "lia-real" :buffer buf :noquery t
+                             :command (list (expand-file-name "bin/lia" lia-complete-real--root)
+                                            "--server")))
+         (deadline (+ (float-time) 120)) port)
+    (while (and (not port) (< (float-time) deadline))
+      (accept-process-output proc 0.2)
+      (with-current-buffer buf
+        (goto-char (point-min))
+        (when (re-search-forward "listening on [0-9.]+:\\([0-9]+\\)" nil t)
+          (setq port (string-to-number (match-string 1))))))
+    (unless port (delete-process proc) (error "server did not start"))
+    (cons proc (lia-client-connect "127.0.0.1" port))))
+
+(defun lia-complete-real--names (text)
+  (with-temp-buffer
+    (insert text) (lia-mode)
+    (let ((r (lia-symbol-capf)))
+      (and r (mapcar #'substring-no-properties (nth 2 r))))))
+
+(defmacro lia-complete-real--with-server (conn &rest body)
+  "Runs BODY with CONN bound to a connection to a real server."
+  (declare (indent 1))
+  `(let* ((srv (lia-complete-real--start))
+          (,conn (cdr srv))
+          (lia-client-current ,conn)
+          (lia-complete--cache nil)
+          (lia-complete-timeout 5))
+     (unwind-protect (progn ,@body)
+       (lia-client-close ,conn)
+       (delete-process (car srv)))))
+
+(ert-deftest lia-complete-real/sqr-completes-sqrt ()
+  (skip-unless (executable-find "julia"))
+  (lia-complete-real--with-server _conn
+    (should (member "sqrt" (lia-complete-real--names "(sqr")))))
+
+(ert-deftest lia-complete-real/cache-invalidated-after-eval ()
+  (skip-unless (executable-find "julia"))
+  (lia-complete-real--with-server conn
+    (should-not (lia-complete-real--names "(zzqa"))
+    (lia-client-request-sync conn '((op . "eval") (code . "(defun zzqa (x) x)")))
+    (should-not (lia-complete-real--names "(zzqa")) ; stale until invalidated
+    (lia-complete-invalidate)
+    (should (member "zzqa" (lia-complete-real--names "(zzqa")))))
+
+(ert-deftest lia-complete-real/defined-name-with-hyphen ()
+  "A name the session defines is completed as the user writes it (kebab-case)."
+  (skip-unless (executable-find "julia"))
+  (lia-complete-real--with-server conn
+    (lia-client-request-sync conn '((op . "eval") (code . "(defun zzq-foo (x) x)")))
+    (should (member "zzq-foo" (lia-complete-real--names "(zzq-")))))
+
+(provide 'lia-complete-real-test)
+;;; lia-complete-real-test.el ends here
