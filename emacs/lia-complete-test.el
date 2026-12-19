@@ -81,3 +81,105 @@
     (should (memq #'lia-symbol-capf completion-at-point-functions))))
 
 (provide 'lia-complete-test)
+
+;;; eldoc / describe
+
+(defun lia-complete-test--eldoc (text arglist &optional doc)
+  "Runs `lia-eldoc-function' at the end of TEXT; returns (DOC-STRING . CALLS)."
+  (let ((lia-complete--doc-cache nil) (lia-client-current (lia-client--make-conn))
+        (calls nil) (out nil))
+    (cl-letf (((symbol-function 'lia-client-live-p) (lambda (c) (and c t)))
+              ((symbol-function 'lia-client-send)
+               (lambda (_c req &optional cb)
+                 (push (alist-get 'symbol req) calls)
+                 (funcall cb `((id . "1") (found . t) (kind . "function")
+                               (arglist . ,(vector arglist)) (doc . ,(or doc "d"))))
+                 "1")))
+      (with-temp-buffer
+        (insert text) (lia-mode)
+        (lia-eldoc-function (lambda (s &rest _) (setq out s)))
+        (lia-eldoc-function (lambda (&rest _) nil))
+        (list out (length calls) (car calls))))))
+
+(ert-deftest lia-eldoc/shows-arglist-and-highlights-current-arg ()
+  (pcase-let ((`(,s ,n ,sym) (lia-complete-test--eldoc "(foo 1 " "(a b c)")))
+    (should (equal (substring-no-properties s) "foo (a b c)"))
+    (should (eq (get-text-property (string-search "b" s) 'face s)
+                'eldoc-highlight-function-argument))
+    (should (equal sym "foo"))
+    (should (= n 1))))                   ; second call was cached
+
+(ert-deftest lia-eldoc/head-and-julia-signature ()
+  (pcase-let ((`(,s) (lia-complete-test--eldoc "(sqrt" "sqrt(x::Float64) @ Base.Math math.jl:1")))
+    (should (equal (substring-no-properties s) "sqrt(x::Float64)"))))
+
+(ert-deftest lia-eldoc/silent-without-connection ()
+  (let ((lia-client-current nil) (called nil))
+    (with-temp-buffer
+      (insert "(foo ") (lia-mode)
+      (should-not (lia-eldoc-function (lambda (&rest _) (setq called t))))
+      (should-not called))))
+
+(ert-deftest lia-eldoc/invalidated-with-the-completion-cache ()
+  (let ((lia-complete--doc-cache (cons 'x (make-hash-table))))
+    (lia-complete-invalidate)
+    (should-not lia-complete--doc-cache)))
+
+(ert-deftest lia-describe/shows-full-doc ()
+  (let ((lia-client-current (lia-client--make-conn)))
+    (cl-letf (((symbol-function 'lia-client-live-p) (lambda (c) (and c t)))
+              ((symbol-function 'pop-to-buffer) #'ignore)
+              ((symbol-function 'lia-client-request-sync)
+               (lambda (&rest _)
+                 '(((id . "1") (found . t) (kind . "function")
+                    (arglist . ["(x)"]) (doc . "doubles"))
+                   ((id . "1") (status "done"))))))
+      (lia-describe-symbol "foo")
+      (with-current-buffer "*lia-doc*"
+        (should (string-match-p "foo.*function\\]\n\n  (x)\n\ndoubles" (buffer-string)))))))
+
+(ert-deftest lia-eldoc/current-arg-tracks-point-and-nesting ()
+  (cl-flet ((hl (text arglist)
+              (let ((s (car (lia-complete-test--eldoc text arglist))))
+                (and s (cl-loop for i below (length s)
+                                when (eq (get-text-property i 'face s) 'eldoc-highlight-function-argument)
+                                collect (aref s i) into cs
+                                finally return (concat cs))))))
+    (should (equal (hl "(foo " "(a b c)") "a"))
+    (should (equal (hl "(foo 1 2 " "(a b c)") "c"))
+    (should (equal (hl "(foo (bar 1) " "(a b c)") "b"))   ; nested form counts as one arg
+    (should (equal (hl "(foo 1 (bar " "(x y)") "x"))))   ; innermost head is bar
+
+(ert-deftest lia-eldoc/symbol-outside-a-list ()
+  (pcase-let ((`(,s ,_ ,sym) (lia-complete-test--eldoc "sqrt" "(x)")))
+    (should (equal sym "sqrt"))
+    (should (equal (substring-no-properties s) "sqrt (x)"))))
+
+(ert-deftest lia-eldoc/unknown-symbol-stays-silent ()
+  (let ((lia-complete--doc-cache nil) (lia-client-current (lia-client--make-conn)) (called nil))
+    (cl-letf (((symbol-function 'lia-client-live-p) (lambda (c) (and c t)))
+              ((symbol-function 'lia-client-send)
+               (lambda (_c _req &optional cb) (funcall cb '((id . "1") (found . :json-false))) "1")))
+      (with-temp-buffer
+        (insert "(nope ") (lia-mode)
+        (lia-eldoc-function (lambda (&rest _) (setq called t)))
+        (should-not called)))))
+
+(ert-deftest lia-eldoc/does-not-block-waiting-for-the-server ()
+  (let ((lia-complete--doc-cache nil) (lia-client-current (lia-client--make-conn)) (called nil))
+    (cl-letf (((symbol-function 'lia-client-live-p) (lambda (c) (and c t)))
+              ((symbol-function 'lia-client-request-sync) (lambda (&rest _) (error "blocking call")))
+              ((symbol-function 'lia-client-send) (lambda (&rest _) "1")))   ; never answers
+      (with-temp-buffer
+        (insert "(foo ") (lia-mode)
+        (should (lia-eldoc-function (lambda (&rest _) (setq called t))))
+        (should-not called)))))
+
+(ert-deftest lia-describe/errors-without-connection ()
+  (let ((lia-client-current nil))
+    (should-error (lia-describe-symbol "foo") :type 'user-error)))
+
+(ert-deftest lia-describe/bound-to-c-c-c-d ()
+  (with-temp-buffer
+    (lia-mode)
+    (should (eq (key-binding (kbd "C-c C-d")) #'lia-describe-symbol))))

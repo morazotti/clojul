@@ -73,3 +73,33 @@
 
 (provide 'lia-complete-real-test)
 ;;; lia-complete-real-test.el ends here
+
+(defun lia-complete-real--eldoc (conn text)
+  "Eldoc string for the end of TEXT, waiting for the async answer."
+  (let ((lia-client-current conn) out)
+    (with-temp-buffer
+      (insert text) (lia-mode)
+      (lia-eldoc-function (lambda (s &rest _) (setq out s)))
+      (let ((d (+ (float-time) 10)))
+        (while (and (not out) (< (float-time) d))
+          (accept-process-output nil 0.05))))
+    (and out (substring-no-properties out))))
+
+(ert-deftest lia-complete-real/eldoc-arglist ()
+  (lia-complete-real--with-server conn
+    (let ((lia-client-current conn))
+      (lia-client-request-sync conn '((op . "eval") (code . "(defun zzq-add (a b) \"adds\" (+ a b))") (file . "/tmp/zzq.lia") (line . 1)) 30))
+    (should (equal (lia-complete-real--eldoc conn "(zzq-add 1 ") "zzq-add (a b)"))
+    (should (string-prefix-p "sqrt(" (lia-complete-real--eldoc conn "(sqrt ")))))
+
+(ert-deftest lia-complete-real/describe-symbol-full-doc ()
+  (lia-complete-real--with-server conn
+    (let ((lia-client-current conn))
+      (lia-client-request-sync conn '((op . "eval") (code . "(defun zzq-twice (x) \"doubles x\" (* 2 x))") (file . "/tmp/zzq2.lia") (line . 1)) 30)
+      (lia-describe-symbol "zzq-twice")
+      (with-current-buffer "*lia-doc*"
+        (should (string-match-p "zzq-twice" (buffer-string)))
+        (should (string-match-p "doubles x" (buffer-string))))
+      (lia-describe-symbol "sqrt")
+      (with-current-buffer "*lia-doc*"
+        (should (string-match-p "sqrt" (buffer-string)))))))
