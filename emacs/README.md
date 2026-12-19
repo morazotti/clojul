@@ -23,3 +23,5 @@
 - `.lisp` files stay out of `lia-mode` unless `lia-mode-handle-lisp-files` is set.
 
 Tests: `emacs -Q --batch -L emacs -L <julia-mode dir> -l emacs/lia-mode-test.el -l emacs/lia-repl-test.el -l emacs/lia-complete-test.el -f ert-run-tests-batch-and-exit`
+
+Against a real server (needs julia): `emacs -Q --batch -L emacs -L <julia-mode dir> -l emacs/lia-complete-real-test.el -f ert-run-tests-batch-and-exit`
