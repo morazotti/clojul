@@ -34,9 +34,78 @@ across calls to keep definitions. Invalid-form errors are `CompileError`.
 - `t` is `true` and `nil` is `nothing`.
 - Only `nil` and `false` are falsy; any other value (including `0`) is truthy.
 - Symbols starting with `@` are Julia macros: `(@time (f x))` calls `@time`.
-- `(:k map)` and `(:k map default)` look up the key in a `Dict`:
-  `(:b {:a 1} 0)` gives `0`.
+- `(get m :k)` and `(get m :k default)` look up a key in a `Dict`, a vector
+  (Julia index, from 1) or a `NamedTuple`; `nil` has no keys and gives the default:
+  `(get {:a 1} :b 0)` gives `0`. A keyword is not a function: `(:k m)` is a
+  `CompileError` pointing to `get`.
+- Clojure's `x?` is the Julia name `x_p`: `even?`, `nil?`, `some?`... exist in the core.
 - `[...]` and `#nA(...)` become a vector and a matrix; `{...}` becomes a `Dict`.
+
+## Clojure syntax
+
+The surface is Clojure's, over the same compiler. There are no new data
+structures: `[...]` is still a Julia `Vector`, `{...}` a `Dict`, and `setf`
+mutates in place. The older Common Lisp forms (`defun`, `lambda`, `(let ((x 1)) ...)`,
+`dolist`, `dotimes`) still work.
+
+```clojure
+(defn add "Sums two numbers." [a b] (+ a b))
+(defn area
+  ([r] (area r 1))                  ; one clause per arity
+  ([r k] (* k r r)))
+(defn- helper [x] (inc x))          ; same as defn
+(def answer 42)                     ; global, re-evaluated every time
+(def answer "the answer" 42)        ; with a docstring
+
+(map (fn [x] (* x x)) [1 2 3])      ;=> [1, 4, 9]
+(fn fact [n] (if (< n 2) 1 (* n (fact (dec n)))))   ; the name is bound in the body
+(defn f [a & more] more)            ; & is &rest
+```
+
+| Form | What it does |
+|------|--------------|
+| `(defn name ["doc"] [params] f...)` | defines a function; several `([params] f...)` clauses define one method per arity |
+| `(defn- name ...)` | the same as `defn` (there is no privacy) |
+| `(fn [params] f...)`, `(fn name [params] f...)` | anonymous function; with a name it can call itself |
+| `(def name ["doc"] [value])` | global variable, assigned every time it is evaluated |
+| `(if-not test then [else])`, `(when-not test f...)` | negated `if` and `when` |
+| `(if-let [x test] then [else])`, `(when-let [x test] f...)` | bind `x` to `test`; run the branch only if it is truthy |
+| `(loop [i 0 acc 1] f...)` and `(recur a b)` | iteration; the bindings are sequential |
+| `(doseq [x xs y ys] f...)` | nested iteration, the last binding innermost |
+| `(for [x xs :when (p x) y ys] expr)` | eager comprehension: returns a vector |
+| `(get coll key [default])` | lookup, see [Names](#names) |
+| `(setf (get m :k) v)` | `m[:k] = v` |
+
+```clojure
+(loop [i 0 acc 1]
+  (if (< i 5) (recur (inc i) (* acc 2)) acc))    ;=> 32
+
+(defn sum-to [n]                                  ; recur in a defn goes back to its start
+  (loop [i 0 s 0] (if (> i n) s (recur (inc i) (+ s i)))))
+(defn count-down [n] (if (pos? n) (recur (dec n)) :done))
+
+(doseq [x [1 2] y [10 20]] (println x y))
+(for [x [1 2 3 4] :when (odd? x)] (* x x))        ;=> [1, 9]
+(let [m {:a 1}] (setf (get m :b) 2) m)
+```
+
+- `recur` is a jump: it must be in tail position of its `loop`, `fn` or `defn`,
+  with as many arguments as bindings. Outside any of them, or inside a nested
+  `fn`, it is a `CompileError`. A `defn` with `&rest`, `&optional` or `&key`
+  parameters cannot use `recur` (use `loop`). `(loop ...)` with a vector first
+  is this form; any other `loop` is the [Common Lisp one](loop.md).
+- The core has the Clojure names `inc`, `dec`, `count`, `conj`, `assoc`,
+  `dissoc` and the predicates `nil?`, `some?`, `zero?`, `pos?`, `neg?`, `even?`,
+  `odd?`, `empty?`, `number?`, `string?`, `keyword?`, `vector?`, `map?`, `fn?`,
+  `contains?`. `conj`, `assoc` and `dissoc` return a **copy**; `push!`, `setf` and
+  `delete!` mutate.
+- The reader: `~x` and `~@x` replace `,x` and `,@x`; the comma is whitespace
+  (`[1, 2, 3]` is `[1 2 3]`); `#_ form` discards the next form. See
+  [reader.md](reader.md).
+
+Known gaps: two `:when` in the same `for` binding fail with a Julia syntax
+error; `:when` in `doseq` is a `CompileError`; `(empty? {})` raises
+`ArgumentError`; `recur` outside tail position is not rejected.
 
 ## Forms
 
@@ -47,8 +116,9 @@ across calls to keep definitions. Invalid-form errors are `CompileError`.
 | `(progn f...)` | evaluates in order, returns the last |
 | `(when test f...)`, `(unless test f...)` | `if` without else, with a body |
 | `(and ...)`, `(or ...)`, `(not x)` | logical; `and`/`or` return the value, not just `t`/`nil` |
-| `(cond (test f...)... (t f...))` | several tests; `(cond (x))` returns the value of `x` |
-| `(let ((x 1) (y 2)) f...)` | **parallel** bindings: an init does not see the names of the same `let` |
+| `(cond test expr ... :else expr)` | flat pairs, as in Clojure; `:else` (or `t`) is the default; no test true gives `nil`; an odd number of forms is a `CompileError` |
+| `(let [x 1 y (+ x 1)] f...)` | flat vector: **sequential** bindings, like Clojure |
+| `(let ((x 1) (y 2)) f...)` | list of pairs: **parallel** bindings, an init does not see the names of the same `let` |
 | `(let* ((x 1) (y (+ x 1))) f...)` | sequential bindings |
 | `(lambda (params) f...)` | anonymous function |
 | `(defun name (params) [doc] f...)` | defines a global function |
@@ -59,9 +129,9 @@ across calls to keep definitions. Invalid-form errors are `CompileError`.
 | `(dotimes (i n) f...)` | repeats with `i` from `0` to `n-1` |
 | `(dolist (x seq) f...)` | iterates over `seq`; `nil` is the empty list |
 | `(while test f...)` | repeats while `test` is truthy |
-| `(do ((var init [step])...) (test result...) f...)` | iterates with parallel steps; `do*` steps in sequence |
-| `(case key (keys f...)... (t f...))` | `keys` is one key or a list of keys, compared with `eql`; `t` or `otherwise` is the default; no match gives `nil` |
-| `(ecase key ...)` | like `case`, but an error when nothing matches |
+| `(do f...)` | like `progn` |
+| `(do ((var init [step])...) (test result...) f...)` | the Common Lisp iteration, told apart by its shape; `do*` steps in sequence |
+| `(case key k expr (k1 k2) expr ... default)` | as in Clojure: a list groups keys, compared with `eql`; the last odd form is the default; without one, no match is a `CompileError` (`ecase` was removed) |
 | `(match key pattern expr ...)` | first pattern that fits, with `_`, variables, `or` and literals; see [match](#match) |
 | `(prog1 a f...)`, `(prog2 a b f...)` | evaluate in order, return the first / second value |
 | `(block name f...)`, `(return-from name v)`, `(return v)` | see [block](#block-return-from-and-return) |

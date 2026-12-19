@@ -177,13 +177,18 @@ operators (`.+`) in symbols.
 
 `[ ]` is also accepted as a parameter or binding list: `(defun f [x y] ...)`,
 `(let [a 1 b 2] ...)`. `#(...)`, `#nA(...)` and `#c(...)` no longer exist. Other `#`
-dispatches and reader macros (`#{}`, `#_`, `#?`, `^`, `@`, `~`, `~@`) do not
+dispatches and reader macros (`#{}`, `#?`, `^`, `@`) do not
 exist either. Details in [docs/reader.md](docs/reader.md).
 
 ### Forms
 
+The surface is Clojure's: `defn`, `fn`, `def`, `loop`/`recur`, `doseq`, `for`,
+flat `cond` and `case`, `(let [x 1 y 2] ...)`, `(get m :k)`, `~`/`~@` in
+quasiquote. See [Clojure syntax](docs/compiler.md#clojure-syntax). The Common
+Lisp forms below keep working.
+
 `defun`, `defmacro`, `defvar`, `defparameter`, `let`, `let*`, `lambda`, `if`,
-`cond`, `case`, `ecase`, `when`, `unless`, `and`, `or`, `progn`, `prog1`,
+`cond`, `case`, `when`, `unless`, `and`, `or`, `progn`, `prog1`,
 `prog2`, `dotimes`, `dolist`, `while`, `do`, `do*`, `loop`, `block`,
 `return-from`, `values`, `apply`, `incf`, `decf`, `with-open-file`, `->` and
 `->>`. Only `nil` and `false` are falsy (`0` is truthy). The parameter
@@ -199,8 +204,8 @@ name) ...)` add new places.
 (setf (gethash :a tabela) 1)
 ```
 
-`(make-hash-table)` and `gethash` are Julia's `Dict` and `get`, and `(:k map
-[default])` looks up a key. See [docs/compiler.md](docs/compiler.md).
+`(make-hash-table)` and `gethash` are Julia's `Dict` and `get`, and `(get map :k
+[default])` looks up a key (a keyword is not a function). See [docs/compiler.md](docs/compiler.md).
 
 ### Broadcasting
 
@@ -273,7 +278,7 @@ and the user's package environment.
 
 - [docs/arquitetura.md](docs/arquitetura.md): the reader → compiler → eval path.
 - [docs/reader.md](docs/reader.md): reader and data model.
-- [docs/compiler.md](docs/compiler.md): forms, `defun`, `let`, `setf`, broadcasting, macros.
+- [docs/compiler.md](docs/compiler.md): forms, Clojure syntax, `defun`, `let`, `setf`, broadcasting, macros.
 - [docs/core.md](docs/core.md): scientific core functions (Vector/Matrix).
 - [docs/macros.md](docs/macros.md): `defmacro`, quasiquote and `gensym`.
 - [docs/loop.md](docs/loop.md): `loop`, supported and rejected clauses.

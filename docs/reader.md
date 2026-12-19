@@ -55,7 +55,8 @@ these. Vectors print as `[1 2 3]` and matrices as `(matrix [[1 2] [3 4]])`.
 | `~x` | `Expr(:unquote, x)` |
 | `~@x` | `Expr(:unquote_splice, x)` |
 
-The comma is **not** whitespace.
+The comma **is** whitespace, as in Clojure: `[1, 2, 3]` reads as `[1 2 3]`. A bare `~`
+is the symbol `~`.
 
 ### Numbers
 
@@ -98,8 +99,10 @@ expression is a `ReaderError`.
 
 ### What does not exist
 
-Only the `#` dispatches above exist. `#{}`, `#_`, `#?`, `#(` (it was the vector
-syntax and is now an error), `#nA(...)`, `#c(...)`, `^`, the `@` deref, `~` and `~@` do not exist, nor do
+`#_ form` discards the next form (it reads as a comment).
+
+Only the `#` dispatches above exist. `#{}`, `#?`, `#(` (it was the vector
+syntax and is now an error), `#nA(...)`, `#c(...)`, `^` and the `@` deref do not exist, nor do
 `#p` (pathnames), `#S(...)` and user-defined reader macros
 (`set-macro-character`, `set-dispatch-macro-character`). All of them give a
 `ReaderError`. (`#+`, `#-` and `#.` do exist.)
