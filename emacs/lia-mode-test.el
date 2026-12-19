@@ -133,3 +133,32 @@
         (goto-char 3)
         (lia-eval-defun)
         (should (equal (caar sent) "(def x 1)"))))))
+
+(ert-deftest lia-mode/inline-result-overlay ()
+  (lia-test--with "(+ 1 2)"
+    (lia--show-inline (current-buffer) (point-max) "3" 'lia-eval-inline-face)
+    (should (string-match-p "=> 3" (overlay-get lia--inline-overlay 'after-string)))
+    (goto-char (point-max)) (insert "x")
+    (should-not (overlay-buffer lia--inline-overlay))))
+
+(ert-deftest lia-mode/error-buffer-navigates-to-line ()
+  (let ((file (make-temp-file "lia-err" nil ".lia" "(a)\n(b)\n(boom)\n")))
+    (unwind-protect
+        (progn
+          (when (get-buffer lia-error-buffer-name) (kill-buffer lia-error-buffer-name))
+          (with-current-buffer (lia--report-error `((ex . "boom!") (file . ,file) (line . 3) (column . 1)))
+            (goto-char (point-min))
+            (compilation-next-error 0)
+            (let ((msg (get-text-property (point) 'compilation-message)))
+              (should msg))
+            (compile-goto-error)
+            (should (equal (file-truename buffer-file-name) (file-truename file)))
+            (should (= (line-number-at-pos) 3))))
+      (delete-file file))))
+
+(ert-deftest lia-mode/interrupt-sends-last-pending-id ()
+  (let ((lia--pending-evals '("7" "5")) sent)
+    (cl-letf (((symbol-function 'lia-client-ensure) (lambda () 'conn))
+              ((symbol-function 'lia-client-interrupt) (lambda (c id) (push (list c id) sent))))
+      (lia-interrupt)
+      (should (equal sent '((conn "7")))))))
