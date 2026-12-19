@@ -225,7 +225,7 @@ returns a new vector, computed eagerly. Julia's functions (`sum`, `zeros`,
 
 ### Macros
 
-`defmacro` with quasiquote (`` ` ``, `,`, `,@`) and `gensym`, **non-hygienic**,
+`defmacro` with quasiquote (`` ` ``, `~`, `~@`) and `gensym`, **non-hygienic**,
 as in Common Lisp. See [docs/macros.md](docs/macros.md).
 
 ### Control flow, values and dynamic scope

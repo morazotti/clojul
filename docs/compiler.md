@@ -62,7 +62,7 @@ across calls to keep definitions. Invalid-form errors are `CompileError`.
 | `(do ((var init [step])...) (test result...) f...)` | iterates with parallel steps; `do*` steps in sequence |
 | `(case key (keys f...)... (t f...))` | `keys` is one key or a list of keys, compared with `eql`; `t` or `otherwise` is the default; no match gives `nil` |
 | `(ecase key ...)` | like `case`, but an error when nothing matches |
-| `(match key (pattern f...)...)` | first clause whose pattern fits, with `_`, variables, `or` and literals; see [match](#match) |
+| `(match key pattern expr ...)` | first pattern that fits, with `_`, variables, `or` and literals; see [match](#match) |
 | `(prog1 a f...)`, `(prog2 a b f...)` | evaluate in order, return the first / second value |
 | `(block name f...)`, `(return-from name v)`, `(return v)` | see [block](#block-return-from-and-return) |
 | `(values a b...)`, `(multiple-value-bind ...)` | see [multiple values](#multiple-values) |
@@ -293,40 +293,42 @@ Accepted places:
 
 ### match
 
-```lisp
-(defun classify (x)
+```clojure
+(defn classify [x]
   (match x
-    (0 :zero)
-    ((or 1 2 3) :small)
-    ("hello" :greeting)
-    ('foo :the-symbol-foo)
-    (n (* n 2))))          ; binds n to the key
+    0          :zero
+    (or 1 2 3) :small
+    "hello"    :greeting
+    n          (* n 2)))   ; binds n to the key
 
 (classify 2)       ;=> :small
 (classify 10)      ;=> 20
-(match 5 (1 :a))   ;=> nil
+(match 5 1 :a)     ;=> nil
+(match [a b]       ; several scrutinees: one vector of patterns per clause
+  [0 _] :first-zero
+  [x 0] x
+  :else nil)
 ```
 
-`(match key (pattern f...)...)` evaluates `key` once and runs the body of the
-first clause whose pattern fits. A clause with no body gives `nil`, and so does
-no clause fitting.
+`(match key pattern expr ...)` evaluates `key` once and gives the expression of
+the first pattern that fits; no pattern fitting gives `nil`. A vector key
+matches a vector of patterns, element by element.
 
 | Pattern | Fits |
 |---|---|
 | `_` | anything |
-| `name` | anything, and binds `name` to the key inside that clause's body only |
+| `name` | anything, and binds `name` to the key inside that clause only |
 | a literal: number, string, character, keyword, `nil` | a value equal to it |
-| `'sym` | that symbol |
-| `(or p...)` | any of `p...`; each must be a literal, `'sym` or `_` |
+| `(or p...)` | any of `p...`; a symbol inside `or` matches anything and binds nothing |
+| `:else` | the default; must be the last clause |
 
 - A `name` pattern shadows an outer variable of the same name only inside its
   clause; outside, the outer one is untouched.
-- `_` and `name` always fit, so they must be the last clause; anything after
-  them is a `CompileError`.
-- A `CompileError` also comes from `t` as a pattern (use `_` or a variable),
-  a variable inside `or`, an empty `(or)`, and any other form as a pattern.
-- `match` expands to an `if` chain, so it costs the same as writing the `if`s
-  by hand (`bench/match_bench.jl` measures both; the ratio is 0.99-1.00).
+- A `CompileError` comes from a pattern without an expression, a pattern vector
+  of the wrong length, `:else` not last, an empty `(or)`, and any other form
+  as a pattern (no destructuring).
+- `match` expands to `let` + `cond`, so it costs the same as writing the `if`s
+  by hand (`bench/match_bench.jl` measures both).
 
 ## Special variables
 
@@ -534,11 +536,11 @@ Julia's dot syntax:
 forms; what it returns is compiled in place of the call.
 
 ```lisp
-(defmacro unless2 (c a b) `(if ,c ,b ,a))
+(defmacro unless2 (c a b) `(if ~c ~b ~a))
 (unless2 false 1 2)    ;=> 1
 ```
 
-- Quasiquote: `` ` `` with `,` (inserts the value) and `,@` (inserts the elements
+- Quasiquote: `` ` `` with `~` (inserts the value) and `~@` (inserts the elements
   of a list; `nil` inserts nothing). Nested quasiquotes are accepted.
 - **Macros are not hygienic**, as in Common Lisp: the compiler renames nothing.
   For a temporary variable inside the macro, use `gensym`.
@@ -556,5 +558,5 @@ forms; what it returns is compiled in place of the call.
 
 - `(let ((t 1)) t)` ignores the binding of `t`: `t` is always `true`.
 - `(+)` with no arguments fails: Julia has no `+()`.
-- `,@` accepts a value that is not a list (`,@5` becomes the element `5`).
+- `~@` accepts a value that is not a list (`~@5` becomes the element `5`).
 - `(map)` with no arguments leaks Julia's `MethodError` instead of `CompileError`.

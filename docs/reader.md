@@ -52,8 +52,8 @@ these. Vectors print as `[1 2 3]` and matrices as `(matrix [[1 2] [3 4]])`.
 |------|------|
 | `'x` | `Expr(:quote, x)` |
 | `` `x `` | `Expr(:quasiquote, x)` |
-| `,x` | `Expr(:unquote, x)` |
-| `,@x` | `Expr(:unquote_splice, x)` |
+| `~x` | `Expr(:unquote, x)` |
+| `~@x` | `Expr(:unquote_splice, x)` |
 
 The comma is **not** whitespace.
 
