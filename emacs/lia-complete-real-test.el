@@ -91,3 +91,15 @@
       (lia-client-request-sync conn '((op . "eval") (code . "(defun zzq-add (a b) \"adds\" (+ a b))") (file . "/tmp/zzq.lia") (line . 1)) 30))
     (should (equal (lia-complete-real--eldoc conn "(zzq-add 1 ") "zzq-add (a b)"))
     (should (string-prefix-p "sqrt(" (lia-complete-real--eldoc conn "(sqrt ")))))
+
+(ert-deftest lia-complete-real/describe-symbol-full-doc ()
+  (lia-complete-real--with-server conn
+    (let ((lia-client-current conn))
+      (lia-client-request-sync conn '((op . "eval") (code . "(defun zzq-twice (x) \"doubles x\" (* 2 x))") (file . "/tmp/zzq2.lia") (line . 1)) 30)
+      (lia-describe-symbol "zzq-twice")
+      (with-current-buffer "*lia-doc*"
+        (should (string-match-p "zzq-twice" (buffer-string)))
+        (should (string-match-p "doubles x" (buffer-string))))
+      (lia-describe-symbol "sqrt")
+      (with-current-buffer "*lia-doc*"
+        (should (string-match-p "sqrt" (buffer-string)))))))
