@@ -183,3 +183,73 @@
   (with-temp-buffer
     (lia-mode)
     (should (eq (key-binding (kbd "C-c C-d")) #'lia-describe-symbol))))
+
+;;; limit, failures, dying server
+
+(ert-deftest lia-complete/limit-is-sent-and-big-lists-pass-through ()
+  (let* ((big (cl-loop for i below 500
+                       collect `((candidate . ,(format "sym%d" i)) (type . "function"))))
+         (reqs nil) (lia-complete-limit 500)
+         (lia-complete--cache nil) (lia-client-current (lia-client--make-conn)))
+    (cl-letf (((symbol-function 'lia-client-live-p) (lambda (c) (and c t)))
+              ((symbol-function 'lia-client-request-sync)
+               (lambda (_c req &optional _t)
+                 (push req reqs)
+                 `(((id . "1") (completions . ,big)) ((id . "1") (status "done"))))))
+      (let ((r (lia-complete-test--capf "(sym")))
+        (should (= (length (nth 2 r)) 500))
+        (should (= (alist-get 'limit (car reqs)) 500))
+        (should (equal (alist-get 'op (car reqs)) "complete"))))))
+
+(ert-deftest lia-complete/failure-is-not-cached ()
+  (let ((lia-complete--cache nil) (lia-client-current (lia-client--make-conn)) (ok nil))
+    (cl-letf (((symbol-function 'lia-client-live-p) (lambda (c) (and c t)))
+              ((symbol-function 'lia-client-request-sync)
+               (lambda (&rest _)
+                 (if ok
+                     `(((id . "1") (completions . ,lia-complete-test--sqrt)))
+                   (error "Lia: no answer")))))
+      (should-not (lia-complete-test--capf "(sqr"))
+      (setq ok t)
+      (should (lia-complete-test--capf "(sqr")))))
+
+(ert-deftest lia-complete/server-dies-mid-session ()
+  (lia-complete-test--with-server lia-complete-test--sqrt
+    (should (lia-complete-test--capf "(sqr"))
+    (cl-letf (((symbol-function 'lia-client-live-p) (lambda (_c) nil)))
+      (should-not (lia-complete-test--capf "(sqr"))     ; even with a cached prefix
+      (should-not (lia-complete-test--capf "(other")))))
+
+(ert-deftest lia-complete/cache-is-per-connection ()
+  (lia-complete-test--with-server lia-complete-test--sqrt
+    (lia-complete-test--capf "sqr")
+    (let ((lia-client-current (lia-client--make-conn)))
+      (lia-complete-test--capf "sqr"))
+    (should (= (length lia-complete-test--calls) 2))))
+
+(ert-deftest lia-complete/latex-works-without-connection ()
+  (let ((lia-client-current nil))
+    (with-temp-buffer
+      (insert "(f \\alp") (lia-mode)
+      (let ((r (lia-latex-capf)))
+        (should r)
+        (should (member "\\alpha" (all-completions "\\alp" (nth 2 r))))))))
+
+(ert-deftest lia-eldoc/server-dies-stays-silent ()
+  (let ((lia-complete--doc-cache nil) (lia-client-current (lia-client--make-conn)) (called nil))
+    (cl-letf (((symbol-function 'lia-client-live-p) (lambda (_c) nil)))
+      (with-temp-buffer
+        (insert "(foo ") (lia-mode)
+        (should-not (lia-eldoc-function (lambda (&rest _) (setq called t))))
+        (should-not called)))))
+
+(ert-deftest lia-eldoc/empty-arglist-stays-silent ()
+  (let ((lia-complete--doc-cache nil) (lia-client-current (lia-client--make-conn)) (called nil))
+    (cl-letf (((symbol-function 'lia-client-live-p) (lambda (c) (and c t)))
+              ((symbol-function 'lia-client-send)
+               (lambda (_c _req &optional cb)
+                 (funcall cb '((id . "1") (found . t) (arglist . []))) "1")))
+      (with-temp-buffer
+        (insert "(foo ") (lia-mode)
+        (lia-eldoc-function (lambda (&rest _) (setq called t)))
+        (should-not called)))))

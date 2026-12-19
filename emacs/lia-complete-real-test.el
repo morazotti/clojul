@@ -71,6 +71,38 @@
     (lia-client-request-sync conn '((op . "eval") (code . "(defun zzq-foo (x) x)")))
     (should (member "zzq-foo" (lia-complete-real--names "(zzq-")))))
 
+
+(ert-deftest lia-complete-real/julia-prefix-and-limit ()
+  (skip-unless (executable-find "julia"))
+  (lia-complete-real--with-server _conn
+    (should (member "println" (lia-complete-real--names "(printl")))
+    (let ((lia-complete-limit 3) (lia-complete--cache nil))
+      (should (<= (length (lia-complete-real--names "(s")) 3)))))
+
+(ert-deftest lia-complete-real/latex-and-nothing-for-unknown ()
+  (skip-unless (executable-find "julia"))
+  (lia-complete-real--with-server _conn
+    (should-not (lia-complete-real--names "(zzqnothing"))
+    (with-temp-buffer
+      (insert "(f \\alp") (lia-mode)
+      (should (lia-latex-capf)))))
+
+(ert-deftest lia-complete-real/eldoc-unknown-symbol-silent ()
+  (skip-unless (executable-find "julia"))
+  (lia-complete-real--with-server conn
+    (should-not (lia-complete-real--eldoc conn "(zzq-undefined-thing "))))
+
+(ert-deftest lia-complete-real/server-killed ()
+  (skip-unless (executable-find "julia"))
+  (lia-complete-real--with-server conn
+    (should (member "sqrt" (lia-complete-real--names "(sqr")))
+    (delete-process (car srv))
+    (accept-process-output nil 0.5)
+    (lia-complete-invalidate)
+    (let ((lia-complete-timeout 1))
+      (should-not (lia-complete-real--names "(sqr"))
+      (should-not (lia-complete-real--eldoc conn "(sqrt ")))))
+
 (provide 'lia-complete-real-test)
 ;;; lia-complete-real-test.el ends here
 
