@@ -16,6 +16,7 @@ using Lia
     include("values_edge_test.jl")
     include("small_forms_test.jl")
     include("clojure_test.jl")
+    include("clojure_edge_test.jl")
     include("match_test.jl")
     include("match_edge_test.jl")
     include("eval_test.jl")
