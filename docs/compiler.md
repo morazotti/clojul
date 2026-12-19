@@ -62,7 +62,7 @@ across calls to keep definitions. Invalid-form errors are `CompileError`.
 | `(do ((var init [step])...) (test result...) f...)` | iterates with parallel steps; `do*` steps in sequence |
 | `(case key (keys f...)... (t f...))` | `keys` is one key or a list of keys, compared with `eql`; `t` or `otherwise` is the default; no match gives `nil` |
 | `(ecase key ...)` | like `case`, but an error when nothing matches |
-| `(match key (pattern f...)...)` | first clause whose pattern fits; patterns: `_` (anything), a symbol (binds it in `f...`), `(or p...)` (literals and `_` only), literals (numbers, strings, characters, keywords, `nil`) and `'sym`; no match gives `nil`. Expands to an `if` chain: same speed as the hand-written one (`bench/match_bench.jl`) |
+| `(match key (pattern f...)...)` | first clause whose pattern fits, with `_`, variables, `or` and literals; see [match](#match) |
 | `(prog1 a f...)`, `(prog2 a b f...)` | evaluate in order, return the first / second value |
 | `(block name f...)`, `(return-from name v)`, `(return v)` | see [block](#block-return-from-and-return) |
 | `(values a b...)`, `(multiple-value-bind ...)` | see [multiple values](#multiple-values) |
@@ -290,6 +290,43 @@ Accepted places:
 (defun bump () (setf n (+ n 1)))
 (bump) n         ;=> 2
 ```
+
+### match
+
+```lisp
+(defun classify (x)
+  (match x
+    (0 :zero)
+    ((or 1 2 3) :small)
+    ("hello" :greeting)
+    ('foo :the-symbol-foo)
+    (n (* n 2))))          ; binds n to the key
+
+(classify 2)       ;=> :small
+(classify 10)      ;=> 20
+(match 5 (1 :a))   ;=> nil
+```
+
+`(match key (pattern f...)...)` evaluates `key` once and runs the body of the
+first clause whose pattern fits. A clause with no body gives `nil`, and so does
+no clause fitting.
+
+| Pattern | Fits |
+|---|---|
+| `_` | anything |
+| `name` | anything, and binds `name` to the key inside that clause's body only |
+| a literal: number, string, character, keyword, `nil` | a value equal to it |
+| `'sym` | that symbol |
+| `(or p...)` | any of `p...`; each must be a literal, `'sym` or `_` |
+
+- A `name` pattern shadows an outer variable of the same name only inside its
+  clause; outside, the outer one is untouched.
+- `_` and `name` always fit, so they must be the last clause; anything after
+  them is a `CompileError`.
+- A `CompileError` also comes from `t` as a pattern (use `_` or a variable),
+  a variable inside `or`, an empty `(or)`, and any other form as a pattern.
+- `match` expands to an `if` chain, so it costs the same as writing the `if`s
+  by hand (`bench/match_bench.jl` measures both; the ratio is 0.99-1.00).
 
 ## Special variables
 
