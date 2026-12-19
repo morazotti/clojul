@@ -17,6 +17,7 @@ using Lia
     include("small_forms_test.jl")
     include("clojure_test.jl")
     include("match_test.jl")
+    include("namespace_test.jl")
     include("eval_test.jl")
     include("setf_user_test.jl")
     include("setf_user_edge_test.jl")

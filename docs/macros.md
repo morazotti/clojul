@@ -44,7 +44,8 @@ Quasiquote (`` ` ``) builds forms like a template. Inside it:
 (my-do 1 2 3)                   ;=> 3
 ```
 
-Nested quasiquotes are accepted. The comma is **not** whitespace.
+Nested quasiquotes are accepted. The comma is whitespace, so unquote is `~` and `~@`. `&` in the parameter list is `&rest`:
+`(defmacro my-when [c & body] `(if ~c (do ~@body)))`.
 
 ## gensym: capture-free macros
 
